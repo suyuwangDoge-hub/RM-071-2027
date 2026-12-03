@@ -1,0 +1,46 @@
+# Auto_debug joint camera + YOLO tuning configuration (5 experiment dimensions).
+
+camera_config: configs/camera_test.yaml
+yolo_config: configs/auto_yolo.yaml
+
+# Camera sweep starts at the current 2.5 ms working point; fine_levels inserts midpoints.
+exposure_us: [2500, 10000, 20000, 40000, 80000]
+gain_db: [0, 6, 10, 14, 16.9]
+
+enemy_color: "red"
+
+fps: 30
+settle_frames: 10
+capture_frames: 20
+frame_step: 1
+
+# score/NMS are fixed (not part of the five experiment dimensions).
+score_threshold: [0.2]
+nms_threshold: [0.3]
+
+# PnP reprojection: 4 detected corners + calibrated intrinsics + physical armor
+# size -> pose -> corners projected back to the image. Image space only: no IMU,
+# no gimbal extrinsics, no world frame. Set pnp_enabled: false to skip it.
+pnp_enabled: true
+pnp_calibration: configs/calibration.yaml
+pnp_max_error_px: 5.0
+
+# The only recognition threshold swept; dense around the current 0.8.
+min_confidence: [0.7, 0.75, 0.8, 0.85, 0.9]
+min_confidence_fine: []
+
+# A/B dimensions, not just fixed config.
+use_traditional: [true, false]
+use_roi: [false, true]
+
+# 5×5 coarse + one midpoint = 9×9 camera captures.
+fine_levels: 1
+
+max_captures: 0
+max_experiments: 0
+
+# Lossless PNG is optional; 81×20 full-resolution frames are multi-GB.
+save_lossless: false
+
+output_dir: auto_runs
+resume: true

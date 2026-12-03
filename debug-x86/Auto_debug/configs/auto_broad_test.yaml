@@ -1,0 +1,15 @@
+camera_config: configs/camera_test.yaml
+yolo_config: configs/auto_yolo.yaml
+exposure_us: [10000, 20000, 30000]
+gain_db: [0, 10, 14]
+fps: 30
+settle_frames: 5
+capture_frames: 5
+frame_step: 1
+score_threshold: [0.4, 0.7]
+nms_threshold: [0.3]
+min_confidence: [0.7]
+max_captures: 0
+max_experiments: 0
+output_dir: auto_runs
+resume: false

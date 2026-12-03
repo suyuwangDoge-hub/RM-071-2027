@@ -1,0 +1,24 @@
+
+xwininfo: Window id: 0x1400003 "img"
+
+  Absolute upper-left X:  220
+  Absolute upper-left Y:  214
+  Relative upper-left X:  1
+  Relative upper-left Y:  38
+  Width: 1440
+  Height: 1080
+  Depth: 24
+  Visual: 0x3f5
+  Visual Class: TrueColor
+  Border width: 0
+  Class: InputOutput
+  Colormap: 0x1400002 (not installed)
+  Bit Gravity State: NorthWestGravity
+  Window Gravity State: NorthWestGravity
+  Backing Store State: NotUseful
+  Save Under State: no
+  Map State: IsViewable
+  Override Redirect State: no
+  Corners:  +220+214  -260+214  -260--214  +220--214
+  -geometry 1440x1080+219+176
+

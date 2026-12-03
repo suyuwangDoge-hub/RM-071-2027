@@ -1,0 +1,104 @@
+<?xml version='1.0' encoding='UTF-8'?>
+<root>
+  <tabbed_widget name="Main Window" parent="main_window">
+    <Tab containers="1" tab_name="diagnostic CAN monitor">
+      <Container>
+        <DockSplitter orientation="-" count="4" sizes="0.25;0.25;0.25;0.25">
+          <DockArea name="...">
+            <plot mode="TimeSeries" flip_y="false" style="Lines" flip_x="false">
+              <range right="60" top="1.2" bottom="0" left="0" />
+              <limitY />
+              <curve name="/diagnostic/comm/connected" color="#1f77b4" />
+              <curve name="/diagnostic/comm/rx_active" color="#d62728" />
+              <curve name="/diagnostic/feedback/protocol_verified" color="#2ca02c" />
+            </plot>
+          </DockArea>
+          <DockArea name="...">
+            <plot mode="TimeSeries" flip_y="false" style="Lines" flip_x="false">
+              <range right="60" top="40" bottom="0" left="0" />
+              <limitY />
+              <curve name="/diagnostic/can/std_0x100_rtr0/rate_hz" color="#1f77b4" />
+              <curve name="/diagnostic/can/std_0x101_rtr0/rate_hz" color="#d62728" />
+            </plot>
+          </DockArea>
+          <DockArea name="...">
+            <plot mode="TimeSeries" flip_y="false" style="Lines" flip_x="false">
+              <range right="60" top="3.5" bottom="-3.5" left="0" />
+              <limitY />
+              <curve name="/diagnostic/feedback/yaw" color="#1f77b4" />
+              <curve name="/diagnostic/feedback/pitch" color="#d62728" />
+              <curve name="/diagnostic/feedback/roll" color="#2ca02c" />
+            </plot>
+          </DockArea>
+          <DockArea name="...">
+            <plot mode="TimeSeries" flip_y="false" style="Lines" flip_x="false">
+              <range right="60" top="1.2" bottom="0" left="0" />
+              <limitY />
+              <curve name="/diagnostic/feedback/bullet_speed" color="#1f77b4" />
+              <curve name="/diagnostic/feedback/ft_angle" color="#d62728" />
+              <curve name="/diagnostic/feedback/mode" color="#2ca02c" />
+              <curve name="/diagnostic/feedback/shoot_mode" color="#9467bd" />
+            </plot>
+          </DockArea>
+        </DockSplitter>
+      </Container>
+    </Tab>
+    <Tab containers="1" tab_name="project CAN monitor">
+      <Container>
+        <DockSplitter orientation="-" count="5" sizes="0.2;0.2;0.2;0.2;0.2">
+          <DockArea name="...">
+            <plot mode="TimeSeries" flip_y="false" style="Lines" flip_x="false">
+              <range right="60" top="1.2" bottom="0" left="0" />
+              <limitY />
+              <curve name="/project/comm/connected" color="#1f77b4" />
+              <curve name="/project/comm/rx_active" color="#d62728" />
+              <curve name="/project/feedback/protocol_verified" color="#2ca02c" />
+            </plot>
+          </DockArea>
+          <DockArea name="...">
+            <plot mode="TimeSeries" flip_y="false" style="Lines" flip_x="false">
+              <range right="60" top="40" bottom="0" left="0" />
+              <limitY />
+              <curve name="/project/can/std_0x100_rtr0/rate_hz" color="#1f77b4" />
+              <curve name="/project/can/std_0x101_rtr0/rate_hz" color="#d62728" />
+            </plot>
+          </DockArea>
+          <DockArea name="...">
+            <plot mode="TimeSeries" flip_y="false" style="Lines" flip_x="false">
+              <range right="60" top="3.5" bottom="-3.5" left="0" />
+              <limitY />
+              <curve name="/project/feedback/yaw" color="#1f77b4" />
+              <curve name="/project/feedback/pitch" color="#d62728" />
+              <curve name="/project/feedback/roll" color="#2ca02c" />
+            </plot>
+          </DockArea>
+          <DockArea name="...">
+            <plot mode="TimeSeries" flip_y="false" style="Lines" flip_x="false">
+              <range right="60" top="30" bottom="-3" left="0" />
+              <limitY />
+              <curve name="/project/feedback/bullet_speed" color="#1f77b4" />
+              <curve name="/project/feedback/ft_angle" color="#d62728" />
+              <curve name="/project/feedback/mode" color="#2ca02c" />
+              <curve name="/project/feedback/shoot_mode" color="#9467bd" />
+            </plot>
+          </DockArea>
+          <DockArea name="...">
+            <plot mode="TimeSeries" flip_y="false" style="Lines" flip_x="false">
+              <range right="60" top="1.2" bottom="0" left="0" />
+              <limitY />
+              <curve name="/project/comm/tx_attempted" color="#1f77b4" />
+              <curve name="/project/comm/tx_blocked" color="#d62728" />
+              <curve name="/project/comm/tx_submitted" color="#2ca02c" />
+              <curve name="/project/comm/tx_failed" color="#9467bd" />
+              <curve name="/project/comm/adapter_tx_acks" color="#ff7f0e" />
+            </plot>
+          </DockArea>
+        </DockSplitter>
+      </Container>
+    </Tab>
+    <currentTabIndex index="0" />
+  </tabbed_widget>
+  <use_relative_time_offset enabled="1" />
+  <previouslyLoaded_Streamer name="UDP Server" />
+  <Plugins />
+</root>

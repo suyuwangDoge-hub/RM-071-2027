@@ -1,0 +1,1 @@
+xwininfo: error: No window with name "img" exists!

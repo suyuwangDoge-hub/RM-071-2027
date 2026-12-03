@@ -1,0 +1,133 @@
+enemy_color: "red"
+# enemy_color: "blue"
+
+#####-----神经网络参数-----#####
+yolo_name: yolov5
+classify_model: assets/tiny_resnet.onnx
+yolo11_model_path: assets/yolo11.xml
+yolov8_model_path: assets/yolov8.xml
+yolov5_model_path: assets/yolov5.xml
+device: CPU
+min_confidence: 0.8
+use_traditional: true
+
+#####-----ROI-----#####
+roi: 
+  x: 420
+  y: 50
+  width: 600
+  height: 600
+
+use_roi: false
+
+#####-----传统方法参数-----#####
+threshold: 150
+max_angle_error: 45 # degree
+min_lightbar_ratio: 1.5
+max_lightbar_ratio: 20
+min_lightbar_length: 8
+min_armor_ratio: 1
+max_armor_ratio: 5
+max_side_ratio: 1.5
+max_rectangular_error: 25 # degree
+
+#####-----tracker参数-----#####
+min_detect_count: 5
+max_temp_lost_count: 15
+outpost_max_temp_lost_count: 75
+
+#####-----aimer参数-----#####
+yaw_offset: 1 # degree -2.5
+pitch_offset: 6.5 # degree 2
+comming_angle: 55 # degree
+leaving_angle: 20 # degree
+decision_speed: 7 # rad/s
+high_speed_delay_time: 0.0 # s
+low_speed_delay_time: 0.0 # s planner use this value
+
+#####-----shooter参数-----#####
+first_tolerance: 3 # 近距离射击容差，degree
+second_tolerance: 2 # 远距离射击容差，degree
+judge_distance: 2 #距离判断阈值
+auto_fire: true # 是否由自瞄控制射击
+
+camera_name: "hikrobot"
+exposure_ms: 20
+gain: 16.9
+vid_pid: "2bdf:0001"
+
+#  1  0  0
+#  0  1  0
+#  0  0  1
+R_gimbal2imubody: [1, 0, 0, 0, 1, 0, 0, 0, 1]
+
+
+
+
+
+# 重投影误差: 0.1820px
+camera_matrix: [1767.4328385268614, 0, 704.33393729464058, 0, 1766.1439609857018, 539.38049640528106, 0, 0, 1]
+distort_coeffs: [-0.070576271259719089, 0.10318158693259884, 0.00041646883850361666, -0.00032593702496737376, 0]
+
+# 相机同理想情况的偏角: yaw1.44 pitch-7.28 roll0.96 degree
+# 标定板到世界坐标系原点的水平距离: 1.13 m
+# 标定板同竖直摆放时的偏角: yaw7.61 pitch13.92 roll-0.46 degree
+# R_camera2gimbal: [0.0075515583057765845, 0.014475293160432581, 0.99986671104456426, -0.99965103307251146, 0.025421100572295519, 0.0071819024467072905, -0.025313752076988612, -0.99957202518558552, 0.014662210685022714]
+# t_camera2gimbal: [0.17820034496202317, 0.044614922651062219, 0.0039037994698992691]
+
+# 3
+# R_gimbal2imubody: [1, 0, 0, 0, 1, 0, 0, 0, 1]
+
+# 相机同理想情况的偏角: yaw178.27 pitch0.22 roll-2.67 degree
+# R_camera2gimbal: [-0.030150080978855742, -0.0052708454411408579, -0.99953148564980387, 0.99845559136603579, 0.046524427956757153, -0.030362965487520235, 0.046662669092844049, -0.99890324646165418, 0.0038599898315421211]
+# t_camera2gimbal: [-0.18825075960242335, -0.057271881860464779, -0.0015029618602398253]
+
+#6
+# R_gimbal2imubody: [1, 0, 0, 0, 1, 0, 0, 0, 1]
+
+# 相机同理想情况的偏角: yaw178.84 pitch-1.52 roll-3.28 degree
+ R_camera2gimbal: [-0.021939305896130357, 0.025359526199086768, -0.99943762250965618, 0.99811933307684086, 0.057791353753903429, -0.020443981254482258, 0.05724040351917891, -0.99800653998971833, -0.026579735565135598]
+ t_camera2gimbal: [-0.18611060406748567, -0.052889306263435035, -0.02236906850573097]
+
+
+
+#####-----cboard参数-----#####
+# 下位机发上位机
+quaternion_canid: 0x100  #四元数/姿态数据
+bullet_speed_canid: 0x101  #弹速数据
+send_canid: 0xff   #发给电控的CAN ID用的0x0FF
+can_interface: "can0" #Linux 程序使用哪个 SocketCAN 网卡接口
+
+#####-----gimbal参数-----#####
+com_port: "/dev/gimbal"
+yaw_kp: 0
+yaw_kd: 0
+pitch_kp: 0
+pitch_kd: 0
+
+#####-----planner-----#####
+fire_thresh: 0.0035
+
+max_yaw_acc: 50
+Q_yaw: [9e6, 0]
+R_yaw: [1]
+
+max_pitch_acc: 100
+Q_pitch: [9e6, 0]
+R_pitch: [1]
+
+#####-----buff_detector参数-----#####
+model: "assets/yolo11_buff_int8.xml"
+
+#####-----buff_aimer参数-----#####
+fire_gap_time: 0.700   # s
+predict_time: 0.120     # s
+# Confirmed MCU-to-vision feedback: 0x100 quaternion and 0x101 status.
+can_backend: "damiao_usb"
+damiao_port: "/dev/serial/by-id/usb-HDSC_CDC_Device_00000000050C-if00"
+damiao_serial_baud: 921600
+damiao_can_bitrate: 0
+can_tx_enabled: true
+can_protocol_verified: true
+imu_timeout_ms: 100
+feedback_timeout_ms: 100

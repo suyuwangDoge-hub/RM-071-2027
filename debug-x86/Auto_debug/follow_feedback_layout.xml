@@ -1,0 +1,75 @@
+<?xml version='1.0' encoding='utf-8'?>
+<root>
+  <tabbed_widget parent="main_window" name="Main Window">
+    <Tab tab_name="Angles_rad_pitch_convention_unverified" containers="1">
+      <Container>
+        <DockSplitter sizes="0.333;0.333;0.334" count="3" orientation="-">
+          <DockArea name="...">
+            <plot mode="TimeSeries" flip_y="false" flip_x="false" style="Lines">
+              <range left="0" right="30" bottom="-3.2" top="3.2" />
+              <limitY />
+              <curve name="/vision/debug/cmd_yaw_rad" color="#1f77b4" />
+              <curve name="/project/tx/yaw" color="#ff7f0e" />
+              <curve name="/project/feedback/yaw" color="#2ca02c" />
+            </plot>
+          </DockArea>
+          <DockArea name="...">
+            <plot mode="TimeSeries" flip_y="false" flip_x="false" style="Lines">
+              <range left="0" right="30" bottom="-3.2" top="3.2" />
+              <limitY />
+              <curve name="/vision/debug/cmd_pitch_rad" color="#1f77b4" />
+              <curve name="/project/tx/pitch" color="#ff7f0e" />
+              <curve name="/project/feedback/pitch" color="#2ca02c" />
+            </plot>
+          </DockArea>
+          <DockArea name="...">
+            <plot mode="TimeSeries" flip_y="false" flip_x="false" style="Lines">
+              <range left="0" right="30" bottom="-3.2" top="3.2" />
+              <limitY />
+              <curve name="/vision/debug/command_valid" color="#1f77b4" />
+              <curve name="/project/feedback/valid" color="#ff7f0e" />
+              <curve name="/project/tx/control" color="#2ca02c" />
+              <curve name="/project/tx/shoot" color="#d62728" />
+            </plot>
+          </DockArea>
+        </DockSplitter>
+      </Container>
+    </Tab>
+    <Tab tab_name="Communication" containers="1">
+      <Container>
+        <DockSplitter sizes="0.333;0.333;0.334" count="3" orientation="-">
+          <DockArea name="...">
+            <plot mode="TimeSeries" flip_y="false" flip_x="false" style="Lines">
+              <range left="0" right="30" bottom="-3.2" top="3.2" />
+              <limitY />
+              <curve name="/project/comm/rx_rate_hz" color="#1f77b4" />
+              <curve name="/project/comm/tx_rate_hz" color="#ff7f0e" />
+            </plot>
+          </DockArea>
+          <DockArea name="...">
+            <plot mode="TimeSeries" flip_y="false" flip_x="false" style="Lines">
+              <range left="0" right="30" bottom="-3.2" top="3.2" />
+              <limitY />
+              <curve name="/project/comm/tx_attempted" color="#1f77b4" />
+              <curve name="/project/comm/tx_submitted" color="#ff7f0e" />
+              <curve name="/project/comm/tx_blocked" color="#2ca02c" />
+              <curve name="/project/comm/tx_failed" color="#d62728" />
+            </plot>
+          </DockArea>
+          <DockArea name="...">
+            <plot mode="TimeSeries" flip_y="false" flip_x="false" style="Lines">
+              <range left="0" right="30" bottom="-3.2" top="3.2" />
+              <limitY />
+              <curve name="/project/tx/age_ms" color="#1f77b4" />
+              <curve name="/vision/debug/image_age_s" color="#ff7f0e" />
+            </plot>
+          </DockArea>
+        </DockSplitter>
+      </Container>
+    </Tab>
+    <currentTabIndex index="0" />
+  </tabbed_widget>
+  <use_relative_time_offset enabled="1" />
+  <previouslyLoaded_Streamer name="UDP Server" />
+  <Plugins />
+</root>

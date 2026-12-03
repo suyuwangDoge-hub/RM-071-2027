@@ -1,0 +1,17 @@
+camera_config: configs/camera_test.yaml
+yolo_config: configs/auto_yolo.yaml
+enemy_color: "red"
+exposure_us: [20000]
+gain_db: [10]
+fps: 30
+settle_frames: 5
+capture_frames: 10
+frame_step: 1
+score_threshold: [0.5]
+nms_threshold: [0.3]
+min_confidence: [0.3]
+fine_levels: 0
+max_captures: 0
+max_experiments: 0
+output_dir: auto_runs
+resume: false

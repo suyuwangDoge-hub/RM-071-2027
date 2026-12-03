@@ -1,0 +1,24 @@
+
+xwininfo: Window id: 0x2200003 "Chessboard capture"
+
+  Absolute upper-left X:  220
+  Absolute upper-left Y:  214
+  Relative upper-left X:  1
+  Relative upper-left Y:  38
+  Width: 720
+  Height: 540
+  Depth: 24
+  Visual: 0x3f5
+  Visual Class: TrueColor
+  Border width: 0
+  Class: InputOutput
+  Colormap: 0x2200002 (not installed)
+  Bit Gravity State: NorthWestGravity
+  Window Gravity State: NorthWestGravity
+  Backing Store State: NotUseful
+  Save Under State: no
+  Map State: IsViewable
+  Override Redirect State: no
+  Corners:  +220+214  -980+214  -980-326  +220-326
+  -geometry 720x540+219+176
+

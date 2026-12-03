@@ -1,0 +1,25 @@
+pattern_cols: 10
+pattern_rows: 7
+center_distance_mm: 40
+
+R_gimbal2imubody: [1, 0, 0, 0, 1, 0,  0, 0, 1]
+# 2026-11-23 双距法标定（MV-CS016-10UC，serial DA5291286，6 mm 镜头）
+#   标尺基准：镜头前端面；D1=0.600 m → PnP z1=0.6429 m，D2=1.200 m → z2=1.2458 m
+#   模型 z=(D+d)/k：k=0.995333，d=0.0399 m（光心在镜头前端面后约 40 mm）
+#   f：1761.000817/1759.939776 × 0.995333 → 1752.782226/1751.726137
+#   cx/cy/畸变未改；60 cm 重投影 1.8–3.1 px，120 cm 0.3–0.5 px
+#   备份：calibration.yaml.bak_20261123_1mtrim（棋盘格原版，f=1730.229/1729.187）
+#         calibration.yaml.bak_20261123_1mtrim_before_twopoint（1 m 尺度修正版，f=1761.001/1759.940）
+# 棋盘格原标定重投影误差: 0.1396px
+camera_matrix: [1752.782226, 0, 715.94790881027598, 0, 1751.726137, 547.08802902179957, 0, 0, 1]
+distort_coeffs: [-0.071462098877095995, 0.11050777222339937, -1.8256864159590345e-06, 0.0022698210971113563, 0]
+camera_name: "hikrobot"
+exposure_ms: 30
+gain: 10.0
+vid_pid: "2bdf:0001"
+
+#####-----cboard参数-----#####
+quaternion_canid: 0x100
+bullet_speed_canid: 0x101
+send_canid: 0xff
+can_interface: "can0"

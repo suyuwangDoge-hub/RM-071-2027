@@ -1,0 +1,349 @@
+#include "hikrobot.hpp"
+
+#include <libusb-1.0/libusb.h>
+
+#include <cmath>
+
+#include "tools/logger.hpp"
+
+using namespace std::chrono_literals;
+
+namespace io
+{
+HikRobot::HikRobot(double exposure_ms, double gain, const std::string & vid_pid)
+: exposure_us_(exposure_ms * 1e3), gain_(gain), daemon_quit_(false),
+  queue_(1, [this] { ++queue_dropped_frames_; }), vid_(-1), pid_(-1)
+{
+  set_vid_pid(vid_pid);
+  if (libusb_init(NULL)) tools::logger()->warn("Unable to init libusb!");
+
+  daemon_thread_ = std::thread{[this] {
+    tools::logger()->info("HikRobot's daemon thread started.");
+
+    capture_start();
+
+    while (!daemon_quit_) {
+      std::this_thread::sleep_for(100ms);
+
+      if (capturing_) continue;
+
+      const bool reset_camera = grabbing_;
+      capture_stop();
+      if (reset_camera) {
+        reset_usb();
+        std::this_thread::sleep_for(500ms);
+      }
+      capture_start();
+      if (!grabbing_) std::this_thread::sleep_for(500ms);
+    }
+
+    capture_stop();
+
+    tools::logger()->info("HikRobot's daemon thread stopped.");
+  }};
+}
+
+HikRobot::~HikRobot()
+{
+  daemon_quit_ = true;
+  if (daemon_thread_.joinable()) daemon_thread_.join();
+  tools::logger()->info("HikRobot destructed.");
+}
+
+void HikRobot::read(cv::Mat & img, std::chrono::steady_clock::time_point & timestamp)
+{
+  CameraData data;
+  queue_.pop(data);
+
+  img = data.img;
+  timestamp = data.timestamp;
+  ++delivered_frames_;
+}
+
+bool HikRobot::read_for(
+  cv::Mat & img, std::chrono::steady_clock::time_point & timestamp, nlohmann::json & metadata,
+  std::chrono::milliseconds timeout)
+{
+  CameraData data;
+  if (!queue_.pop_for(data, timeout)) {
+    img.release();
+    metadata = nullptr;
+    return false;
+  }
+  img = std::move(data.img);
+  timestamp = data.timestamp;
+  metadata = std::move(data.metadata);
+  ++delivered_frames_;
+  return true;
+}
+
+nlohmann::json HikRobot::diagnostics() const
+{
+  std::lock_guard<std::mutex> lock(settings_mutex_);
+  return {
+    {"available", true}, {"backend", "hikrobot"}, {"capturing", capturing_.load()},
+    {"sdk_read_attempts", capture_attempts_.load()}, {"sdk_read_failures", capture_failures_.load()},
+    {"captured_frames", captured_frames_.load()}, {"delivered_frames", delivered_frames_.load()},
+    {"queue_dropped_frames", queue_dropped_frames_.load()}, {"queue_policy", "drop_newest"},
+    {"image_conversion_failures", conversion_failures_.load()}, {"actual_settings", settings_}};
+}
+
+void HikRobot::read_settings()
+{
+  nlohmann::json settings = {
+    {"exposure_us", nullptr}, {"gain", nullptr}, {"exposure_auto_mode", nullptr},
+    {"gain_auto_mode", nullptr}};
+  for (const auto & key : {"ExposureTime", "Gain"}) {
+    MVCC_FLOATVALUE value{};
+    if (MV_CC_GetFloatValue(handle_, key, &value) == MV_OK && std::isfinite(value.fCurValue)) {
+      settings[key == std::string("ExposureTime") ? "exposure_us" : "gain"] = value.fCurValue;
+    }
+  }
+  for (const auto & key : {"ExposureAuto", "GainAuto"}) {
+    MVCC_ENUMVALUE value{};
+    if (MV_CC_GetEnumValue(handle_, key, &value) == MV_OK) {
+      settings[key == std::string("ExposureAuto") ? "exposure_auto_mode" : "gain_auto_mode"] =
+        value.nCurValue;
+    }
+  }
+  settings["readback_host_steady_ns"] = std::chrono::duration_cast<std::chrono::nanoseconds>(
+    std::chrono::steady_clock::now().time_since_epoch()).count();
+  std::lock_guard<std::mutex> lock(settings_mutex_);
+  settings_ = std::move(settings);
+}
+
+void HikRobot::capture_start()
+{
+  if (handle_) {
+    tools::logger()->warn("HikRobot handle is still active; refusing to overwrite it.");
+    return;
+  }
+
+  capturing_ = false;
+  capture_quit_ = false;
+
+  unsigned int ret;
+
+  MV_CC_DEVICE_INFO_LIST device_list{};
+  ret = MV_CC_EnumDevices(MV_USB_DEVICE, &device_list);
+  if (ret != MV_OK) {
+    tools::logger()->warn("MV_CC_EnumDevices failed: {:#x}", ret);
+    return;
+  }
+
+  if (device_list.nDeviceNum == 0) {
+    tools::logger()->warn("Not found camera!");
+    return;
+  }
+
+  if (!device_list.pDeviceInfo[0]) {
+    tools::logger()->warn("MV_CC_EnumDevices returned a null device info pointer.");
+    return;
+  }
+
+  ret = MV_CC_CreateHandle(&handle_, device_list.pDeviceInfo[0]);
+  if (ret != MV_OK) {
+    tools::logger()->warn("MV_CC_CreateHandle failed: {:#x}", ret);
+    return;
+  }
+
+  ret = MV_CC_OpenDevice(handle_);
+  if (ret != MV_OK) {
+    tools::logger()->warn("MV_CC_OpenDevice failed: {:#x}", ret);
+    return;
+  }
+  device_open_ = true;
+
+  set_enum_value("TriggerMode", MV_TRIGGER_MODE_OFF);
+  set_enum_value("BalanceWhiteAuto", MV_BALANCEWHITE_AUTO_CONTINUOUS);
+  set_enum_value("ExposureAuto", MV_EXPOSURE_AUTO_MODE_OFF);
+  set_enum_value("GainAuto", MV_GAIN_MODE_OFF);
+  set_float_value("ExposureTime", exposure_us_);
+  set_float_value("Gain", gain_);
+  MV_CC_SetFrameRate(handle_, 150);
+  read_settings();
+
+  ret = MV_CC_StartGrabbing(handle_);
+  if (ret != MV_OK) {
+    tools::logger()->warn("MV_CC_StartGrabbing failed: {:#x}", ret);
+    return;
+  }
+  grabbing_ = true;
+
+  capture_thread_ = std::thread{[this] {
+    tools::logger()->info("HikRobot's capture thread started.");
+
+    capturing_ = true;
+
+    MV_FRAME_OUT raw{};
+    auto last_settings_read = std::chrono::steady_clock::now();
+
+    while (!capture_quit_) {
+      std::this_thread::sleep_for(1ms);
+
+      unsigned int ret;
+      unsigned int nMsec = 100;
+
+      ++capture_attempts_;
+      ret = MV_CC_GetImageBuffer(handle_, &raw, nMsec);
+      if (ret != MV_OK) {
+        ++capture_failures_;
+        tools::logger()->warn("MV_CC_GetImageBuffer failed: {:#x}", ret);
+        break;
+      }
+
+      auto timestamp = std::chrono::steady_clock::now();
+      ++captured_frames_;
+      cv::Mat img(cv::Size(raw.stFrameInfo.nWidth, raw.stFrameInfo.nHeight), CV_8U, raw.pBufAddr);
+
+      const auto & frame_info = raw.stFrameInfo;
+      auto pixel_type = frame_info.enPixelType;
+      cv::Mat dst_image;
+      const static std::unordered_map<MvGvspPixelType, cv::ColorConversionCodes> type_map = {
+        {PixelType_Gvsp_BayerGR8, cv::COLOR_BayerGR2RGB},
+        {PixelType_Gvsp_BayerRG8, cv::COLOR_BayerRG2RGB},
+        {PixelType_Gvsp_BayerGB8, cv::COLOR_BayerGB2RGB},
+        {PixelType_Gvsp_BayerBG8, cv::COLOR_BayerBG2RGB}};
+      try {
+        cv::cvtColor(img, dst_image, type_map.at(pixel_type));
+      } catch (const std::exception & error) {
+        ++conversion_failures_;
+        MV_CC_FreeImageBuffer(handle_, &raw);
+        tools::logger()->warn("HikRobot image conversion failed: {}", error.what());
+        break;
+      }
+      img = dst_image;
+
+      if (timestamp - last_settings_read >= 1s) {
+        read_settings();
+        last_settings_read = timestamp;
+      }
+      const auto received_ns = std::chrono::duration_cast<std::chrono::nanoseconds>(
+        timestamp.time_since_epoch()).count();
+      auto device_timestamp =
+        (static_cast<std::uint64_t>(frame_info.nDevTimeStampHigh) << 32) |
+        static_cast<std::uint64_t>(frame_info.nDevTimeStampLow);
+      auto status = diagnostics();
+      nlohmann::json metadata = {
+        {"camera_frame_number", frame_info.nFrameNum},
+        {"device_timestamp_raw", device_timestamp}, {"device_timestamp_unit", nullptr},
+        {"sdk_host_timestamp_raw", frame_info.nHostTimeStamp},
+        {"host_receive_steady_ns", received_ns}, {"capture_time_steady_ns", nullptr},
+        {"clock_alignment", "unavailable_device_and_sdk_timestamps_not_aligned_to_host_steady"},
+        {"actual_settings", status["actual_settings"]}};
+      queue_.push({img, timestamp, std::move(metadata)});
+
+      ret = MV_CC_FreeImageBuffer(handle_, &raw);
+      if (ret != MV_OK) {
+        tools::logger()->warn("MV_CC_FreeImageBuffer failed: {:#x}", ret);
+        break;
+      }
+    }
+
+    capturing_ = false;
+    tools::logger()->info("HikRobot's capture thread stopped.");
+  }};
+}
+
+void HikRobot::capture_stop()
+{
+  capture_quit_ = true;
+  if (capture_thread_.joinable()) capture_thread_.join();
+
+  if (!handle_) {
+    capturing_ = false;
+    return;
+  }
+
+  unsigned int ret;
+
+  if (grabbing_) {
+    ret = MV_CC_StopGrabbing(handle_);
+    if (ret == MV_OK)
+      grabbing_ = false;
+    else
+      tools::logger()->warn("MV_CC_StopGrabbing failed: {:#x}", ret);
+  }
+
+  if (device_open_) {
+    ret = MV_CC_CloseDevice(handle_);
+    if (ret == MV_OK)
+      device_open_ = false;
+    else
+      tools::logger()->warn("MV_CC_CloseDevice failed: {:#x}", ret);
+  }
+
+  ret = MV_CC_DestroyHandle(handle_);
+  if (ret == MV_OK) {
+    handle_ = nullptr;
+    device_open_ = false;
+    grabbing_ = false;
+  } else {
+    tools::logger()->warn("MV_CC_DestroyHandle failed: {:#x}", ret);
+  }
+  capturing_ = false;
+}
+
+void HikRobot::set_float_value(const std::string & name, double value)
+{
+  unsigned int ret;
+
+  ret = MV_CC_SetFloatValue(handle_, name.c_str(), value);
+
+  if (ret != MV_OK) {
+    tools::logger()->warn("MV_CC_SetFloatValue(\"{}\", {}) failed: {:#x}", name, value, ret);
+    return;
+  }
+}
+
+void HikRobot::set_enum_value(const std::string & name, unsigned int value)
+{
+  unsigned int ret;
+
+  ret = MV_CC_SetEnumValue(handle_, name.c_str(), value);
+
+  if (ret != MV_OK) {
+    tools::logger()->warn("MV_CC_SetEnumValue(\"{}\", {}) failed: {:#x}", name, value, ret);
+    return;
+  }
+}
+
+void HikRobot::set_vid_pid(const std::string & vid_pid)
+{
+  auto index = vid_pid.find(':');
+  if (index == std::string::npos) {
+    tools::logger()->warn("Invalid vid_pid: \"{}\"", vid_pid);
+    return;
+  }
+
+  auto vid_str = vid_pid.substr(0, index);
+  auto pid_str = vid_pid.substr(index + 1);
+
+  try {
+    vid_ = std::stoi(vid_str, 0, 16);
+    pid_ = std::stoi(pid_str, 0, 16);
+  } catch (const std::exception &) {
+    tools::logger()->warn("Invalid vid_pid: \"{}\"", vid_pid);
+  }
+}
+
+void HikRobot::reset_usb() const
+{
+  if (vid_ == -1 || pid_ == -1) return;
+
+  // https://github.com/ralight/usb-reset/blob/master/usb-reset.c
+  auto handle = libusb_open_device_with_vid_pid(NULL, vid_, pid_);
+  if (!handle) {
+    tools::logger()->warn("Unable to open usb!");
+    return;
+  }
+
+  if (libusb_reset_device(handle))
+    tools::logger()->warn("Unable to reset usb!");
+  else
+    tools::logger()->info("Reset usb successfully :)");
+
+  libusb_close(handle);
+}
+
+}  // namespace io
