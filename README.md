@@ -1,6 +1,6 @@
 # RM-071-2027 视觉代码仓库
 
-同济大学 SuperPower 战队 RoboMaster 2027 视觉组代码归档。基于开源 [TongjiSuperPower/sp_vision_25](https://github.com/TongjiSuperPower/sp_vision_25)（25 赛季视觉算法）改进，按 **x86 / arm / debug(x86)** 三条线分目录保存。
+071 战队 RoboMaster 2027 视觉组代码归档。基于开源 [TongjiSuperPower/sp_vision_25](https://github.com/TongjiSuperPower/sp_vision_25)（25 赛季视觉算法）改进，按 **x86 / arm / debug(x86)** 三条线分目录保存。
 
 ## 目录结构
 
@@ -39,12 +39,3 @@ cmake --build build-native --target mt_auto_aim_debug -j2
 
 注意：主线三版 CMakeLists 硬编码 `OpenVINO_DIR=/opt/intel/openvino_2024.6.0/runtime/cmake/`，若目标机 OpenVINO 装在别处（如 `/usr/lib/cmake/openvino2026.2.0`），需改这一行；debug-x86 的 Auto_debug 已用 `if(NOT OpenVINO_DIR)` 兜底。
 
-## 未上传内容（在原设备/归档中）
-
-- 标定图像与演示视频（`assets/calib_*`、`assets/demo/`，含 59.8MB demo.avi）
-- 运行日志、录像（`logs/`、`records/`）、实验数据包（`auto_runs/`）
-- 模型文件已随各版 `assets/` 保留（yolov5/8/11、yolo11_buff_int8、tiny_resnet、best2-sim，三版一致）
-
-## 已修复项
-
-- I 版 `tasks/auto_aim/target.cpp` 曾误改 `angle_error` 为 `auto 6`（无法编译）并残留 `#这啥` 注释，本仓库已修复并在 x86 环境重新编译验证通过。
