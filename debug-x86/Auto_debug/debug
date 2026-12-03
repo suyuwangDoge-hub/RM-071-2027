@@ -1,0 +1,23 @@
+#!/usr/bin/env bash
+# 一键实测录制：编译 + 运行 mt_auto_aim_debug（--record-mode=video），再把最新会话转成工作台可导入的 zip。
+# 用法: ./debug [configs/standard3.yaml]
+#   真相机 + CBoard 在线录制；Ctrl-C / q 结束录制后自动转包。
+set -euo pipefail
+cd "$(dirname "$0")"
+
+CONFIG="${1:-configs/standard3.yaml}"
+echo "== build mt_auto_aim_debug =="
+cmake --build build --target mt_auto_aim_debug -j"$(nproc)"
+
+echo "== run live recording: ${CONFIG} (Ctrl-C to stop) =="
+./build/mt_auto_aim_debug "${CONFIG}" --record-mode=video
+
+S="$(ls -dt records/*/ 2>/dev/null | head -1 || true)"
+if [ -z "${S}" ]; then
+  echo "no session recorded under records/"
+  exit 1
+fi
+S="${S%/}"
+echo "== newest session: ${S} =="
+python3 tools/session_to_package.py --session "${S}" --cal configs/calibration.yaml --out auto_runs
+echo "== done. import the AutoTuning_*.zip under auto_runs/ into the workbench =="

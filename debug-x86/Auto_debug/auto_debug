@@ -1,0 +1,15 @@
+#!/usr/bin/env bash
+# 一键调参扫描：编译 + 运行 auto_debug（曝光/增益/YOLO 扫描，含 PnP 列），产出 AutoTuning_* 数据包。
+# 用法: ./auto_debug [configs/auto_tuning.yaml]
+set -euo pipefail
+cd "$(dirname "$0")"
+
+CONFIG="${1:-configs/auto_tuning.yaml}"
+echo "== build auto_debug =="
+cmake --build build --target auto_debug -j"$(nproc)"
+
+echo "== run auto_debug: ${CONFIG} =="
+./build/auto_debug --config "${CONFIG}"
+
+echo "== done. newest packages in auto_runs/ =="
+ls -dt auto_runs/AutoTuning_* 2>/dev/null | head -5
