@@ -29,6 +29,7 @@
 #include "tools/math_tools.hpp"
 #include "tools/plotter.hpp"
 #include "tools/recorder.hpp"
+#include "tools/session_recorder.hpp"
 
 const std::string keys =
   "{help h usage ? |                        | 输出命令行参数说明}"
@@ -124,6 +125,19 @@ int recognition_run(const std::string & config_path, cv::CommandLineParser & cli
   }
   std::string record_mode = cli.get<std::string>("record-mode");
   if (record_mode.empty()) record_mode = yaml["record_mode"].as<std::string>("video");
+
+  // 工作台 Session 录制（vision.jsonl + frames.csv + raw_camera.avi + session_info.json），
+  // 复用 debug 线 SessionRecorder；结束后自动导出 AutoTuning zip。
+  tools::SessionRecorder::Options session_options;
+  try {
+    session_options = tools::SessionRecorder::options_from_yaml(yaml);
+  } catch (const std::exception & error) {
+    tools::logger()->error("[recording] invalid session_recording config: {}", error.what());
+    session_options.enabled = false;
+  }
+  tools::SessionRecorder session_recorder(config_path, yaml, session_options);
+  tools::logger()->info("Session recording: enabled={} session={}", session_recorder.recording_enabled(),
+                        session_recorder.session_id());
   const auto video_path = cli.get<std::string>("video");
   const bool headless = cli.has("headless") ? cli.get<bool>("headless") :
                         yaml["recognition_headless"].as<bool>(false);
@@ -315,7 +329,21 @@ int recognition_run(const std::string & config_path, cv::CommandLineParser & cli
           {"bbox_xywh",{box.x,box.y,box.width,box.height}},
           {"bbox_definition","axis_aligned_bounds_of_final_corners"}});
       }
-      recorder.record_frame(image,std::move(frame));
+      recorder.record_frame(image, frame);
+      if (session_recorder.recording_enabled()) {
+        tools::FrameMeta session_meta;
+        session_meta.frame_id = processed;
+        session_meta.capture_timestamp_ns = monotonic_ns(received);
+        session_meta.process_timestamp_ns = monotonic_ns(detect_end);
+        session_meta.width = image.cols;
+        session_meta.height = image.rows;
+        session_meta.detect_ok = !armors.empty();
+        session_meta.armor_count = static_cast<int>(armors.size());
+        session_meta.target_valid = false;
+        session_meta.process_ms = duration<double, std::milli>(detect_end - wait_start).count();
+        session_meta.source_kind = camera ? "camera" : "video";
+        session_recorder.record_frame(image.clone(), session_meta, frame);
+      }
       ++processed;
       if (processed % 10 == 0)
         plotter.plot({{"processed_frames",processed},{"armor_count",armors.size()},
@@ -358,6 +386,24 @@ int recognition_run(const std::string & config_path, cv::CommandLineParser & cli
     usage.ru_stime.tv_sec - processing_usage_begin.ru_stime.tv_sec +
     (usage.ru_stime.tv_usec - processing_usage_begin.ru_stime.tv_usec)/1e6;
   const auto recording_status = recorder.finish(finish_state,extra);
+
+  // 结束工作台 Session 并导出 AutoTuning zip（复用 debug 线工具链）
+  json session_result = session_recorder.finish(finish_state, extra);
+  tools::logger()->info("Session {} finished: {}", session_recorder.session_id(),
+                        session_result.dump());
+  int package_rc = -1;
+  if (session_recorder.recording_enabled()) {
+    const std::string session_dir = session_recorder.directory();
+    const std::string check_cmd = "python3 tools/check_session.py " + shell_quote(session_dir);
+    const int check_rc = std::system(check_cmd.c_str());
+    const std::string cal_path = yaml["pnp_calibration"].as<std::string>(config_path);
+    const std::string package_cmd = "python3 tools/session_to_package.py --session " +
+                                    shell_quote(session_dir) + " --cal " + shell_quote(cal_path) +
+                                    " --out auto_runs";
+    package_rc = std::system(package_cmd.c_str());
+    tools::logger()->info("Workbench package export: check_rc={} package_rc={}", check_rc,
+                          package_rc);
+  }
   const auto command = "python3 tools/analyze_recognition.py " + shell_quote(directory.string()) + " --window=10";
   const auto analysis_result = std::system(command.c_str());
   write_json(directory/"analysis_status.json",{{"process_exit_status",analysis_result},

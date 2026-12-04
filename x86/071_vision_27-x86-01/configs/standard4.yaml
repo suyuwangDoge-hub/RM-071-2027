@@ -20,8 +20,8 @@ yolo11_model_path: assets/yolo11.xml
 yolov8_model_path: assets/yolov8.xml
 yolov5_model_path: assets/yolov5.xml
 device: CPU
-min_confidence: 0.8
-use_traditional: true
+min_confidence: 0.85
+use_traditional: false
 
 #####-----ROI-----#####
 roi: 
@@ -30,7 +30,7 @@ roi:
   width: 600
   height: 600
 
-use_roi: false
+use_roi: true
 
 #####-----传统方法参数-----#####
 threshold: 150
@@ -64,8 +64,8 @@ judge_distance: 2 #距离判断阈值
 auto_fire: false # 仅云台跟随，关闭发射
 
 camera_name: "hikrobot"
-exposure_ms: 2
-gain: 16
+exposure_ms: 10
+gain: 6
 vid_pid: "2bdf:0001"
 
 #  1  0  0
@@ -77,6 +77,9 @@ R_gimbal2imubody: [1, 0, 0, 0, 1, 0, 0, 0, 1]
 # 重投影误差: 0.3145px
 camera_matrix: [1851.7070167840545, 0, 721.12585328714192, 0, 1851.8175594364079, 571.69879709276688, 0, 0, 1]
 distort_coeffs: [-0.093662536083526302, 0.18945726820633155, -0.00040424349861928674, -0.0040568403852123142, 0]
+
+# PnP/工作台包用内参文件（本机标定；换相机时按机器切换）
+pnp_calibration: configs/calibration.yaml
 
 # 相机同理想情况的偏角: yaw-1.61 pitch-0.82 roll-0.61 degree
 R_camera2gimbal: [0.02823004230930648, -0.014076983590428133, 0.99950232778328707, -0.99954530259354468, -0.010995644138609872, 0.028076393521179785, 0.010594940981141165, -0.99984045444409364, -0.014380990321749998]
@@ -113,3 +116,15 @@ model: "assets/yolo11_buff_int8.xml"
 #####-----buff_aimer参数-----#####
 fire_gap_time: 0.520   # s
 predict_time: 0.100     # s
+
+#####-----session_recording参数（工作台 Session + 自动导出 zip）-----#####
+session_recording:
+  enabled: true
+  output_dir: records
+  record_raw_video: true
+  record_telemetry: true
+  record_events: true
+  video_fps: 30
+  max_segment_frames: 0
+  min_free_mb: 256
+  flush_interval_s: 1.0
