@@ -262,16 +262,9 @@ bool Tracker::set_target(std::list<Armor> & armors, std::chrono::steady_clock::t
   solver_.solve(armor);
 
   // 根据兵种优化初始化参数
-  auto is_balance = (armor.type == ArmorType::big) &&
-                    (armor.name == ArmorName::three || armor.name == ArmorName::four ||
-                     armor.name == ArmorName::five);
+  // 2027 规则：所有编号机器人（哨兵/1~5 号）统一 4 块小装甲板，半径差/高度差固定为 0。
 
-  if (is_balance) {
-    Eigen::VectorXd P0_dig{{1, 64, 1, 64, 1, 64, 0.4, 100, 1, 1, 1}};
-    target_ = Target(armor, t, 0.2, 2, P0_dig, noise_);
-  }
-
-  else if (armor.name == ArmorName::outpost) {
+  if (armor.name == ArmorName::outpost) {
     Eigen::VectorXd P0_dig{{1, 64, 1, 64, 1, 81, 0.4, 100, 1e-4, 0, 0}};
     target_ = Target(armor, t, 0.2765, 3, P0_dig, noise_);
   }
@@ -282,7 +275,8 @@ bool Tracker::set_target(std::list<Armor> & armors, std::chrono::steady_clock::t
   }
 
   else {
-    Eigen::VectorXd P0_dig{{1, 64, 1, 64, 1, 64, 0.4, 100, 1, 1, 1}};
+    // 编号机器人：4 块小装甲板。r 仍可估计；l(半径差)/h(高度差) 固定为 0（方差 1e-4 不再估计）。
+    Eigen::VectorXd P0_dig{{1, 64, 1, 64, 1, 64, 0.4, 100, 1, 1e-4, 1e-4}};
     target_ = Target(armor, t, 0.2, 4, P0_dig, noise_);
   }
 

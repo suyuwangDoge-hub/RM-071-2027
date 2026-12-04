@@ -1,0 +1,199 @@
+enemy_color: "red"
+# enemy_color: "blue"
+
+#####-----神经网络参数-----#####
+# mt_auto_aim_debug 和 standard 均通过 YOLO 读取模型选择；当前 yolov5，切换模型需对应模型路径/后处理兼容；重启生效。
+yolo_name: yolov5
+# 当前 yolov5/mt_auto_aim_debug 不读取 classify_model；保留历史配置值。
+classify_model: assets/tiny_resnet.onnx
+yolo11_model_path: assets/yolo11.xml
+yolov8_model_path: assets/yolov8.xml
+yolov5_model_path: assets/yolov5.xml
+# OpenVINO 推理设备；当前 CPU，修改前确认设备支持并重启。
+device: CPU
+# 分类置信度下限，0~1；增大可减少误检，也可能漏检。YOLOv5 后处理读取；重启生效。
+min_confidence: 0.8 
+# YOLOv5 检出后是否用传统灯条方法二次修正角点；切换会改变角点质量与耗时，重启生效。
+use_traditional: true
+
+#####-----ROI-----#####
+# YOLOv5 检测裁剪区，像素坐标；仅 use_roi=true 生效，调整时须确认目标不被裁掉；重启生效。
+roi: 
+  x: 420
+  y: 50
+  width: 600
+  height: 600
+
+use_roi: false
+
+#####-----传统方法参数-----#####
+# 传统角点修正的灰度二值化阈值，0~255；增大仅保留更亮区域，可能漏掉暗灯条，重启生效。
+threshold: 150
+# 以下由传统 Detector 读取，仅 YOLOv5 的 use_traditional=true 二次修角点时影响本入口；增大各 max 容差放宽筛选，增大各 min 门槛收紧筛选，重启生效。
+max_angle_error: 45 # degree
+min_lightbar_ratio: 1.5
+max_lightbar_ratio: 20
+min_lightbar_length: 8
+min_armor_ratio: 1
+max_armor_ratio: 5
+max_side_ratio: 1.5
+max_rectangular_error: 25 # degree
+
+#####-----tracker参数-----#####
+# Tracker 从 detecting 进入 tracking 所需连续检测帧数；增大更稳但锁定更慢，重启生效。
+min_detect_count: 2 # 5
+# 普通目标允许暂时丢失的帧数；增大更不易断轨，但旧轨迹保留更久，重启生效。
+max_temp_lost_count: 25 # 15
+# 前哨站允许暂时丢失的帧数；作用同上，重启生效。
+outpost_max_temp_lost_count: 75
+# EKF 状态顺序：[x,vx,y,vy,z,vz,旋转角a,角速度w,半径r,交替半径差l,高低差h]。
+# Q 的 x/y/z 与 a/w 两组由 dt^4/4、dt^3/2、dt^2 乘以下列加速度方差构造；增大更易跟随变化，也更抖。重启生效。
+ekf_linear_accel_var: 100
+ekf_angular_accel_var: 400
+# 前哨站使用不同过程噪声；作用同上，重启生效。
+ekf_outpost_linear_accel_var: 10
+ekf_outpost_angular_accel_var: 0.1
+# 观测顺序：[方位角yaw(rad), 俯仰角pitch(rad), 距离(m), 装甲旋转角(rad)]。以下 7 个 ekf_* 值由当前 Tracker/Target 实际读取，standard 也使用。
+# R 的前两项共用此基础方差；距离项另加 log(1+方位差绝对值)，旋转角项另加 log(1+距离)/200。增大更信预测、较不信观测；重启生效。
+ekf_measure_yaw_pitch_var: 4e-3
+ekf_measure_distance_base_var: 1
+ekf_measure_angle_base_var: 9e-2
+# P0 仅用于新目标初始化，仍由 Tracker 按兵种固定；不作为稳态跟踪的首选调参项。
+
+#####-----aimer参数-----#####
+# mt_auto_aim_debug/standard 的 Aimer 发射零偏，YAML 为度、读取后转弧度；yaw=atan2(预测瞄点y,x)+yaw_offset，pitch=-(弹道pitch+pitch_offset)。
+# 增大 yaw_offset 增大命令 yaw；增大 pitch_offset 减小命令 pitch。只改命令角，不移动重投影框；重启生效。
+yaw_offset: 1.00 # degree -2.5 -185 0.30 
+pitch_offset: 3.7 # degree 2  6.5
+# Aimer 旋转选板进入/离开角阈值(度)，增大通常扩大可选角范围；前哨站固定 70/30 度，不读此值；重启生效。
+comming_angle: 55 # degree
+leaving_angle: 20 # degree 20
+# 当前 Aimer 用 ekf_x()[7] > decision_speed 选高速分支，即有符号目标旋转角速度(rad/s)，负方向高速也走低速分支；增大阈值更难选高速。MPC 才用 abs。重启生效。
+decision_speed: 3 # rad/s 7
+# 当前 Aimer 在预测到命令生成时刻后，再加所选分支的额外延迟(s)，然后另加弹丸飞行时间；增大预测更远，可能过补偿；重启生效。
+high_speed_delay_time: 0.0 # s   0.0
+low_speed_delay_time: 0.0 # s planner use this value
+
+#####-----shooter参数-----#####
+# mt_auto_aim_debug 的 Shooter：近/远距离 yaw 容差(度)，增大更易满足开火条件；只比较上一命令 yaw 与图像时刻 IMU yaw，未检查 pitch；重启生效。
+first_tolerance: 3 # 近距离射击容差，degree
+second_tolerance: 2 # 远距离射击容差，degree
+# 距离切换阈值(m)，水平距离大于此值用 second_tolerance；重启生效。
+judge_distance: 2 #距离判断阈值
+# 当前 mt_auto_aim_debug 的 Shooster 开火总开关；false 时不请求开火。standard 源码显式 command.shoot=true，不受本开关控制。
+auto_fire: true # 是否由自瞄控制射击
+
+camera_name: "hikrobot"
+# 海康相机曝光时间(ms)，Camera/HikRobot 读取；增大更亮但运动模糊可能加重，重启生效。
+exposure_ms: 3  # 5
+# 海康相机增益，Camera/HikRobot 读取；增大更亮但噪声可能增加，重启生效。
+gain: 16.9    #16.9
+vid_pid: "2bdf:0001"
+
+#  1  0  0
+#  0  1  0
+#  0  0  1
+# 云台坐标到 IMU 机体坐标的旋转；Solver 用它将 IMU 姿态换算为云台到世界旋转。无单位；须实测标定，不逐元素盲调；重启生效。
+R_gimbal2imubody: [1, 0, 0, 0, 1, 0, 0, 0, 1]
+
+
+
+
+
+# 重投影误差: 0.1820px
+# 相机内参矩阵：焦距与主点以像素计；改变会改变 PnP 和重投影，须重新标定，重启生效。
+#camera_matrix: [1767.4328385268614, 0, 704.33393729464058, 0, 1766.1439609857018, 539.38049640528106, 0, 0, 1]
+# 相机同理想情况的偏角: yaw0.94 pitch1.70 roll3.70 degree
+R_camera2gimbal: [-0.014474530261360252, 0.030650008902884534, 0.99942536736264909, -0.99781237802112188, 0.064039073090105036, -0.016415096271233335, -0.064505396995496941, -0.99747660327047927, 0.029656022768403512]
+t_camera2gimbal: [0.22384643298190576, 0.026117776072774119, 0.015659656275830533]
+# 镜头畸变系数，无量纲；改变会改变 PnP 和重投影，须重新标定，重启生效。
+#distort_coeffs: [-0.070576271259719089, 0.10318158693259884, 0.00041646883850361666, -0.00032593702496737376, 0]
+
+# 重投影误差: 0.0818px
+camera_matrix: [1768.5231629942277, 0, 713.38859933997583, 0, 1769.1710417887437, 492.20749080002588, 0, 0, 1]
+distort_coeffs: [-0.05845934094798861, 0.11079109352671657, -0.0013178892654357524, -0.00026150864722184261, 0]
+
+# 相机同理想情况的偏角: yaw1.44 pitch-7.28 roll0.96 degree
+# 标定板到世界坐标系原点的水平距离: 1.13 m
+# 标定板同竖直摆放时的偏角: yaw7.61 pitch13.92 roll-0.46 degree
+# R_camera2gimbal: [0.0075515583057765845, 0.014475293160432581, 0.99986671104456426, -0.99965103307251146, 0.025421100572295519, 0.0071819024467072905, -0.025313752076988612, -0.99957202518558552, 0.014662210685022714]
+# t_camera2gimbal: [0.17820034496202317, 0.044614922651062219, 0.0039037994698992691]
+
+# 3
+# R_gimbal2imubody: [1, 0, 0, 0, 1, 0, 0, 0, 1]
+
+# 相机同理想情况的偏角: yaw178.27 pitch0.22 roll-2.67 degree
+# R_camera2gimbal: [-0.030150080978855742, -0.0052708454411408579, -0.99953148564980387, 0.99845559136603579, 0.046524427956757153, -0.030362965487520235, 0.046662669092844049, -0.99890324646165418, 0.0038599898315421211]
+# t_camera2gimbal: [-0.18825075960242335, -0.057271881860464779, -0.0015029618602398253]
+
+#6
+# R_gimbal2imubody: [1, 0, 0, 0, 1, 0, 0, 0, 1]
+
+# 相机同理想情况的偏角: yaw178.84 pitch-1.52 roll-3.28 degree
+# 相机坐标到云台坐标的旋转，无单位；增减单个矩阵元素没有独立物理意义，须手眼标定，重启生效。
+#R_camera2gimbal: [-0.021939305896130357, 0.025359526199086768, -0.99943762250965618, 0.99811933307684086, 0.057791353753903429, -0.020443981254482258, 0.05724040351917891, -0.99800653998971833, -0.026579735565135598]
+# 相机原点在云台坐标系中的平移，单位米；须手眼标定，重启生效。
+#t_camera2gimbal: [-0.18611060406748567, -0.052889306263435035, -0.02236906850573097]
+
+
+
+#####-----cboard参数-----#####
+# 下位机发上位机
+quaternion_canid: 0x100  #四元数/姿态数据
+bullet_speed_canid: 0x101  #弹速数据
+send_canid: 0xff   #发给电控的CAN ID用的0x0FF
+can_interface: "can0" #Linux 程序使用哪个 SocketCAN 网卡接口
+
+#####-----gimbal参数-----#####
+com_port: "/dev/gimbal"
+yaw_kp: 0
+yaw_kd: 0
+pitch_kp: 0
+pitch_kd: 0
+
+#####-----planner-----#####
+# 仅 MPC Planner 使用：参考轨迹与规划轨迹角度误差阈值(rad)；增大更易给出 fire，不直接检查真实云台是否对准。重启生效。
+fire_thresh: 0.0035
+
+# 以下仅 MPC Planner 读取，普通 mt_auto_aim_debug 不使用。Q 是角度/角速度误差代价，R 是控制输入代价，不是 EKF 的噪声 Q/R。
+# 云台 yaw 规划加速度上限(rad/s^2)；增大允许更激烈的控制，重启生效。
+max_yaw_acc: 50
+# 两项依次对应 yaw 角度、角速度误差权重；增大更强调跟踪参考，可能提高控制动作。重启生效。
+Q_yaw: [9e6, 0]
+# yaw 控制输入代价；增大通常使控制更保守，重启生效。
+R_yaw: [1]
+
+# pitch 规划加速度上限(rad/s^2)；增大允许更激烈的控制，重启生效。
+max_pitch_acc: 100
+# 两项依次对应 pitch 角度、角速度误差权重；作用同 Q_yaw，重启生效。
+Q_pitch: [9e6, 0]
+# pitch 控制输入代价；作用同 R_yaw，重启生效。
+R_pitch: [1]
+
+#####-----buff_detector参数-----#####
+model: "assets/yolo11_buff_int8.xml"
+
+#####-----buff_aimer参数-----#####
+fire_gap_time: 0.700   # s
+predict_time: 0.120     # s
+# Confirmed MCU-to-vision feedback: 0x100 quaternion and 0x101 status.
+can_backend: "socketcan"
+damiao_port: "/dev/serial/by-id/usb-HDSC_CDC_Device_00000000050C-if00"
+damiao_serial_baud: 921600
+damiao_can_bitrate: 0
+can_tx_enabled: true
+can_protocol_verified: true
+imu_timeout_ms: 100
+feedback_timeout_ms: 100
+
+#####-----session_recording参数（干净 standard 全量录制，供工作台导入）-----#####
+session_recording:
+  enabled: true              # 默认开启：每帧记录时间/上位机发送/中间量/下位机反馈/各步耗时
+  output_dir: records        # Session 目录 records/<日期>_<序号>/
+  record_raw_video: true     # 原始相机视频（MJPG，video_fps 帧率）
+  record_telemetry: true     # vision.jsonl 逐帧全量数据
+  record_events: true        # events.jsonl 事件
+  video_fps: 30              # 录像帧率上限；识别不限速
+  max_segment_frames: 0      # <=0 单文件（图像尺寸变化才切段）
+  min_free_mb: 256           # 磁盘低于该值停止录像
+  flush_interval_s: 1.0
