@@ -30,7 +30,7 @@ roi:
   width: 600
   height: 600
 
-use_roi: true
+use_roi: false
 
 #####-----传统方法参数-----#####
 threshold: 150

@@ -331,6 +331,12 @@ int recognition_run(const std::string & config_path, cv::CommandLineParser & cli
       }
       recorder.record_frame(image, frame);
       if (session_recorder.recording_enabled()) {
+        // 与 SessionRecorder 的 frames.csv 对齐：check_session 需要这两组字段
+        frame["image"] = {{"width", image.cols}, {"height", image.rows},
+                          {"channels", image.channels()}, {"encoding", "BGR8"},
+                          {"is_raw", true}};
+        frame["timestamps"]["capture_timestamp_ns"] = monotonic_ns(received);
+        frame["timestamps"]["process_timestamp_ns"] = monotonic_ns(detect_end);
         tools::FrameMeta session_meta;
         session_meta.frame_id = processed;
         session_meta.capture_timestamp_ns = monotonic_ns(received);
