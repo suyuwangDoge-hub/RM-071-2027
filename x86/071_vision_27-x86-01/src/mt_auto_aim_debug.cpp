@@ -8,6 +8,7 @@
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
+#include <memory>
 #include <sys/resource.h>
 #include <unistd.h>
 #include <yaml-cpp/yaml.h>
@@ -103,15 +104,17 @@ int64_t monotonic_ns(steady_clock::time_point t = steady_clock::now())
 }
 
 json run_following(const std::string &, tools::Exiter &, tools::Recorder &,
-                   const std::string &, steady_clock::time_point, int);
+                   tools::SessionRecorder &, const std::string &, steady_clock::time_point, int,
+                   const std::string &, bool, bool);
 
 int recognition_run(const std::string & config_path, cv::CommandLineParser & cli,
                     int argc, char ** argv, tools::Exiter & exiter)
 {
   auto yaml = YAML::LoadFile(config_path);
-  const bool following = !cli.get<bool>("recognition-only") && !yaml["recognition_only"].as<bool>(false);
-  if (following && !cli.get<std::string>("video").empty())
-    throw std::invalid_argument("Use --recognition-only=true for offline video replay");
+  // 2026-12-05：合并“跟随/纯识别”为单一路径。recognition_only 只表示“不接控制硬件”，
+  // 录制内容（检测 + PnP + 跟踪）在所有情况下都写入 Session。
+  const bool control_allowed =
+    !cli.get<bool>("recognition-only") && !yaml["recognition_only"].as<bool>(false);
   auto uuid = read_text("/proc/sys/kernel/random/uuid");
   uuid.erase(std::remove(uuid.begin(), uuid.end(), '\n'), uuid.end());
   const auto run_id = fmt::format("{}_{}", duration_cast<milliseconds>(
@@ -146,7 +149,7 @@ int recognition_run(const std::string & config_path, cv::CommandLineParser & cli
   const auto run_start = steady_clock::now();
   const auto wall_start = duration_cast<nanoseconds>(system_clock::now().time_since_epoch()).count();
   json metadata = {{"schema_version",1}, {"run_id",run_id}, {"entry","mt_auto_aim_debug"},
-    {"pipeline",following ? "existing_multithread_follow_observed" : "recognition_only_synchronous_yolo"}, {"source_kind",video_path.empty() ? "camera" : "video"},
+    {"pipeline","merged_multithread_pipeline"}, {"source_kind",video_path.empty() ? "camera" : "video"},
     {"started_wall_unix_ns",wall_start}, {"started_steady_ns",monotonic_ns(run_start)},
     {"clock_note","Host steady and wall anchors are paired at startup; exposure/device clock alignment unavailable"},
     {"config_source",fs::absolute(config_path).string()}, {"config_sha256",hash_file(frozen_config)},
@@ -157,14 +160,13 @@ int recognition_run(const std::string & config_path, cv::CommandLineParser & cli
     {"effective_parameters",yaml_json(yaml)}, {"models",json::object()}, {"source_sha256",json::object()},
     {"parameter_changes_source","frames.jsonl parameter_change: SDK readback changes only"},
     {"runtime_reload_supported",false},
-    {"unavailable", {{"pnp","recognition_only"}, {"tracker","recognition_only"},
-      {"imu","recognition_only"}, {"control","recognition_only"}, {"nees","no_ground_truth"}}}};
+    {"unavailable", {{"nees","no_ground_truth"}}}};
   for (int i = 0; i < argc; ++i) metadata["command"].push_back(argv[i]);
   metadata["effective_parameters"]["record_mode"] = record_mode;
-  metadata["effective_parameters"]["recognition_only"] = !following;
-  if (following)
-    metadata["unavailable"] = {{"device_clock_alignment","unverified"},
-      {"nees","no_ground_truth"},{"firmware_execution_ack","not_in_protocol"}};
+  metadata["effective_parameters"]["recognition_only"] = !control_allowed;
+  metadata["effective_parameters"]["control_requested"] = control_allowed;
+  metadata["unavailable"]["device_clock_alignment"] = "unverified";
+  metadata["unavailable"]["firmware_execution_ack"] = "not_in_protocol";
   metadata["effective_parameters"]["recognition_headless"] = headless;
   metadata["effective_parameters"]["max_frames"] = max_frames;
   metadata["effective_parameters"]["video_source"] = video_path.empty() ? json(nullptr) : json(video_path);
@@ -225,175 +227,25 @@ int recognition_run(const std::string & config_path, cv::CommandLineParser & cli
   tools::Recorder recorder(directory.string(),yaml["record_fps"].as<double>(150),capacity,segment,
                             record_mode,static_cast<uintmax_t>(free_mb*1024*1024));
   tools::logger()->info("Recognition run {} at {}",run_id,directory.string());
-  if (following) {
-    json extra={{"run_id",run_id}};
-    std::string state="normal";
-    try { extra.update(run_following(frozen_config.string(),exiter,recorder,run_id,run_start,max_frames)); }
-    catch (const std::exception & e) { state="exception"; extra["failure"]=e.what(); tools::logger()->error("Following run: {}",e.what()); }
-    extra["duration_s"]=duration<double>(steady_clock::now()-run_start).count();
-    const auto result=recorder.finish(state,extra);
-    const auto report_command="python3 tools/analyze_recognition.py "+shell_quote(directory.string())+" --window=10";
-    const int report_status=std::system(report_command.c_str());
-    const auto feedback_command="python3 tools/plot_feedback.py --from-run "+shell_quote(directory.string())+
-      " --output="+shell_quote((directory/"feedback").string());
-    const int feedback_status=std::system(feedback_command.c_str());
-    write_json(directory/"analysis_status.json",{{"report_success",report_status==0},
-      {"feedback_report_success",feedback_status==0}});
-    return state=="normal" && result.value("errors",0)==0 && report_status==0 && feedback_status==0 ? 0 : 1;
-  }
-  std::unique_ptr<io::Camera> camera;
-  uint64_t processed = 0, read_timeouts = 0;
-  std::string finish_state = "normal", failure;
-  json camera_stats = nullptr;
-  json source_description = nullptr;
-  std::string stop_reason = "frame_limit_or_user_stop";
-  steady_clock::time_point processing_start;
-  double processing_duration = 0;
-  rusage processing_usage_begin{};
+  // 单一路径：检测 → PnP → EKF →（有 CAN/IMU）瞄准与发送，全部写入同一份 Session。
+  json extra = {{"run_id", run_id}};
+  std::string finish_state = "normal";
+  std::string failure;
   try {
-    auto_aim::YOLO detector(frozen_config.string(), false);
-    detector.set_diagnostics(record_mode != "off");
-    tools::Plotter plotter("127.0.0.1",9870,"influx","recognition");
-    cv::VideoCapture source;
-    double source_fps = 0;
-    double source_frame_count = 0;
-    if (!video_path.empty()) {
-      if (!source.open(video_path)) throw std::runtime_error("Cannot open video source");
-      source_fps = source.get(cv::CAP_PROP_FPS);
-      source_frame_count = source.get(cv::CAP_PROP_FRAME_COUNT);
-      source_description = {{"fps",source_fps > 0 ? json(source_fps) : json(nullptr)},
-        {"reported_frames",source_frame_count > 0 ? json(source_frame_count) : json(nullptr)},
-        {"reported_metadata_verified",false}};
-    } else camera = std::make_unique<io::Camera>(frozen_config.string());
-    processing_start = steady_clock::now();
-    getrusage(RUSAGE_SELF,&processing_usage_begin);
-    json previous_settings;
-    const double max_fps = yaml["recognition_max_fps"].as<double>(0);
-    if (!std::isfinite(max_fps) || max_fps < 0) throw std::invalid_argument("Invalid recognition_max_fps");
-    auto next_frame = steady_clock::now();
-    while (!exiter.exit() && (max_frames == 0 || processed < static_cast<uint64_t>(max_frames))) {
-      if (max_fps > 0) {
-        std::this_thread::sleep_until(next_frame);
-        next_frame = std::max(next_frame,steady_clock::now()) +
-          duration_cast<steady_clock::duration>(duration<double>(1.0/max_fps));
-      }
-      const auto wait_start = steady_clock::now();
-      cv::Mat image; steady_clock::time_point received; json camera_frame = nullptr;
-      if (camera) {
-        if (!camera->read_for(image,received,camera_frame,100ms)) { ++read_timeouts; continue; }
-      } else {
-        if (!source.read(image) || image.empty()) {
-          stop_reason = "eof_or_decode_failure_unconfirmed";
-          if (source_frame_count > 0 && processed < static_cast<uint64_t>(source_frame_count))
-            throw std::runtime_error("Video decode ended before reported frame count");
-          if (source_frame_count > 0) stop_reason = "reported_video_end";
-          break;
-        }
-        received = steady_clock::now();
-      }
-      const auto detect_start = steady_clock::now();
-      const auto armors = detector.detect(image,static_cast<int>(processed));
-      const auto detect_end = steady_clock::now();
-      json frame = {{"type","frame"}, {"run_id",run_id}, {"frame_id",processed},
-        {"time_s",duration<double>(received-run_start).count()},
-        {"timestamps",{{"host_receive_ns",monotonic_ns(received)},
-          {"detect_start_ns",monotonic_ns(detect_start)}, {"detect_end_ns",monotonic_ns(detect_end)},
-          {"camera_device_raw", camera_frame.is_object() ? camera_frame.value("device_timestamp_raw",json(nullptr)) : json(nullptr)},
-          {"capture_time_ns",nullptr}}},
-        {"camera",camera_frame}, {"detections",json::array()}, {"detector",detector.diagnostics()},
-        {"pnp",nullptr}, {"tracker",nullptr}, {"imu",nullptr}, {"control",nullptr},
-        {"source_video_frame",camera ? json(nullptr) : json(processed)},
-        {"source_video_time_s",!camera && source_fps>0 ? json(processed/source_fps) : json(nullptr)},
-        {"timings_ms",{{"camera_wait",duration<double,std::milli>(detect_start-wait_start).count()},
-          {"detect",duration<double,std::milli>(detect_end-detect_start).count()},
-          {"image_age",duration<double,std::milli>(detect_end-received).count()}}}};
-      if (camera_frame.is_object()) {
-        auto settings = camera_frame.at("actual_settings");
-        settings.erase("readback_host_steady_ns");
-        if (!previous_settings.is_null() && settings != previous_settings)
-          frame["parameter_change"] = {{"steady_ns",monotonic_ns(received)},
-            {"kind","camera_readback_observed_change"}, {"old",previous_settings},{"new",settings}};
-        previous_settings = settings;
-        if (processed == 0) {
-          metadata["camera_actual_settings_at_first_frame"] = camera_frame.at("actual_settings");
-          write_json(directory/"run.json",metadata);
-        }
-      }
-      for (const auto & armor : armors) {
-        json points = json::array();
-        for (auto p : armor.points) points.push_back({p.x,p.y});
-        cv::Rect box = cv::boundingRect(armor.points);
-        frame["detections"].push_back({{"name",auto_aim::ARMOR_NAMES.at(armor.name)},
-          {"color",auto_aim::COLORS.at(armor.color)}, {"type",auto_aim::ARMOR_TYPES.at(armor.type)},
-          {"yolo_score",armor.confidence}, {"corner_scores",nullptr}, {"corners_xy",points},
-          {"bbox_xywh",{box.x,box.y,box.width,box.height}},
-          {"bbox_definition","axis_aligned_bounds_of_final_corners"}});
-      }
-      recorder.record_frame(image, frame);
-      if (session_recorder.recording_enabled()) {
-        // 与 SessionRecorder 的 frames.csv 对齐：check_session 需要这两组字段
-        frame["image"] = {{"width", image.cols}, {"height", image.rows},
-                          {"channels", image.channels()}, {"encoding", "BGR8"},
-                          {"is_raw", true}};
-        frame["timestamps"]["capture_timestamp_ns"] = monotonic_ns(received);
-        frame["timestamps"]["process_timestamp_ns"] = monotonic_ns(detect_end);
-        tools::FrameMeta session_meta;
-        session_meta.frame_id = processed;
-        session_meta.capture_timestamp_ns = monotonic_ns(received);
-        session_meta.process_timestamp_ns = monotonic_ns(detect_end);
-        session_meta.width = image.cols;
-        session_meta.height = image.rows;
-        session_meta.detect_ok = !armors.empty();
-        session_meta.armor_count = static_cast<int>(armors.size());
-        session_meta.target_valid = false;
-        session_meta.process_ms = duration<double, std::milli>(detect_end - wait_start).count();
-        session_meta.source_kind = camera ? "camera" : "video";
-        session_recorder.record_frame(image.clone(), session_meta, frame);
-      }
-      ++processed;
-      if (processed % 10 == 0)
-        plotter.plot({{"processed_frames",processed},{"armor_count",armors.size()},
-          {"image_age_ms",duration<double,std::milli>(detect_end-received).count()}});
-      if (!headless) {
-        for (const auto & armor : armors) {
-          tools::draw_points(image,armor.points,{0,255,0});
-          tools::draw_text(image,fmt::format("{} {:.3f}",auto_aim::ARMOR_NAMES.at(armor.name),
-            armor.confidence),armor.center,{0,255,0});
-        }
-        cv::Mat display; cv::resize(image,display,{},.5,.5);
-        cv::imshow("recognition",display);
-        if (cv::waitKey(1) == 'q') break;
-      }
-    }
+    extra.update(run_following(frozen_config.string(), exiter, recorder, session_recorder, run_id,
+                               run_start, max_frames, video_path, control_allowed, headless));
   } catch (const std::exception & e) {
-    finish_state = "exception"; failure = e.what();
-    tools::logger()->error("Recognition run failed: {}",failure);
+    finish_state = "exception";
+    failure = e.what();
+    tools::logger()->error("Run failed: {}", failure);
   }
-  if (camera) camera_stats = camera->diagnostics();
-  if (processing_start != steady_clock::time_point{})
-    processing_duration = duration<double>(steady_clock::now()-processing_start).count();
-  camera.reset();
-  rusage usage{};
-  getrusage(RUSAGE_SELF,&usage);
-  json extra = {{"run_id",run_id},{"processed_frames",processed},
-    {"camera_wait_timeouts",read_timeouts}, {"camera_stats",camera_stats},
-    {"duration_s",duration<double>(steady_clock::now()-run_start).count()},
-    {"processing_duration_s",processing_duration},
-    {"processing_fps",processing_duration > 0 ? json(processed/processing_duration) : json(nullptr)},
-    {"failure",failure.empty() ? json(nullptr) : json(failure)}, {"signal_or_user_stop",exiter.exit()}};
-  extra["source_video"] = source_description;
-  extra["stop_reason"] = stop_reason;
-  extra["resources"] = {{"max_rss_kib",usage.ru_maxrss},
-    {"process_user_cpu_s",usage.ru_utime.tv_sec + usage.ru_utime.tv_usec/1e6},
-    {"process_system_cpu_s",usage.ru_stime.tv_sec + usage.ru_stime.tv_usec/1e6}};
-  extra["resources"]["processing_cpu_s"] =
-    usage.ru_utime.tv_sec - processing_usage_begin.ru_utime.tv_sec +
-    (usage.ru_utime.tv_usec - processing_usage_begin.ru_utime.tv_usec)/1e6 +
-    usage.ru_stime.tv_sec - processing_usage_begin.ru_stime.tv_sec +
-    (usage.ru_stime.tv_usec - processing_usage_begin.ru_stime.tv_usec)/1e6;
-  const auto recording_status = recorder.finish(finish_state,extra);
+  extra["duration_s"] = duration<double>(steady_clock::now() - run_start).count();
+  extra["failure"] = failure.empty() ? json(nullptr) : json(failure);
+  extra["signal_or_user_stop"] = exiter.exit();
+  const auto recording_status = recorder.finish(finish_state, extra);
 
-  // 结束工作台 Session 并导出 AutoTuning zip（复用 debug 线工具链）
+  // 结束工作台 Session（vision.jsonl + frames.csv + raw_camera.avi + session_info.json），
+  // 并导出 AutoTuning zip。
   json session_result = session_recorder.finish(finish_state, extra);
   tools::logger()->info("Session {} finished: {}", session_recorder.session_id(),
                         session_result.dump());
@@ -410,14 +262,27 @@ int recognition_run(const std::string & config_path, cv::CommandLineParser & cli
     tools::logger()->info("Workbench package export: check_rc={} package_rc={}", check_rc,
                           package_rc);
   }
-  const auto command = "python3 tools/analyze_recognition.py " + shell_quote(directory.string()) + " --window=10";
+  const auto command = "python3 tools/analyze_recognition.py " + shell_quote(directory.string()) +
+                       " --window=10";
   const auto analysis_result = std::system(command.c_str());
-  write_json(directory/"analysis_status.json",{{"process_exit_status",analysis_result},
-    {"report_success",analysis_result == 0}});
-  if (analysis_result != 0) tools::logger()->error("Offline report failed; rerun: {}",command);
-  tools::logger()->info("Recognition finished: {} processed frames; run {}",processed,run_id);
-  return finish_state == "normal" && recording_status.value("errors",0) == 0 &&
-    !recording_status.contains("status_write_error") && analysis_result == 0 ? 0 : 1;
+  int feedback_status = 0;
+  if (extra.value("control_ready", false)) {
+    const auto feedback_command = "python3 tools/plot_feedback.py --from-run " +
+                                  shell_quote(directory.string()) +
+                                  " --output=" + shell_quote((directory / "feedback").string());
+    feedback_status = std::system(feedback_command.c_str());
+  }
+  write_json(directory / "analysis_status.json",
+             {{"process_exit_status", analysis_result}, {"report_success", analysis_result == 0},
+              {"feedback_report_success", feedback_status == 0}});
+  if (analysis_result != 0) tools::logger()->error("Offline report failed; rerun: {}", command);
+  tools::logger()->info("Pipeline finished: run {} ({} frames)", run_id,
+                        extra.value("processed_frames", 0));
+  return finish_state == "normal" && recording_status.value("errors", 0) == 0 &&
+           !recording_status.contains("status_write_error") && analysis_result == 0 &&
+           feedback_status == 0
+         ? 0
+         : 1;
 }
 }  // namespace
 
@@ -425,23 +290,54 @@ int recognition_run(const std::string & config_path, cv::CommandLineParser & cli
 namespace
 {
 json run_following(const std::string & config_path, tools::Exiter & exiter,
-                   tools::Recorder & recorder, const std::string & run_id,
-                   steady_clock::time_point run_start, int max_frames)
+                   tools::Recorder & recorder, tools::SessionRecorder & session_recorder,
+                   const std::string & run_id, steady_clock::time_point run_start, int max_frames,
+                   const std::string & video_path, bool control_allowed, bool headless)
 {
   tools::Plotter plotter("127.0.0.1", 9870, "influx", "vision");
 
-  io::CBoard cboard(config_path);
-  io::Camera camera(config_path);
+  // 单一路径：相机（或 --video 回放）→ 多线程检测 → PnP → EKF；
+  // 只有 CAN/IMU 可用时才接瞄准与发送，其余情况照常录制。
+  std::unique_ptr<io::Camera> camera;
+  cv::VideoCapture video_source;
+  double video_fps = 0.0;
+  if (video_path.empty()) {
+    camera = std::make_unique<io::Camera>(config_path);
+  } else if (!video_source.open(video_path)) {
+    throw std::runtime_error("Cannot open video source: " + video_path);
+  } else {
+    video_fps = video_source.get(cv::CAP_PROP_FPS);
+    tools::logger()->info("[source] video replay {} fps={}", video_path, video_fps);
+  }
+
+  std::unique_ptr<io::CBoard> cboard;
+  bool control_ready = control_allowed;
+  if (control_ready) {
+    try {
+      cboard = std::make_unique<io::CBoard>(config_path);
+    } catch (const std::exception & error) {
+      tools::logger()->warn("[control] CAN/IMU unavailable, record only: {}", error.what());
+      control_ready = false;
+    }
+  }
 
   auto_aim::multithread::MultiThreadDetector detector(config_path, true);
   auto_aim::Solver solver(config_path);
   auto_aim::Tracker tracker(config_path, solver);
-  auto_aim::Aimer aimer(config_path);
-  auto_aim::Shooter shooter(config_path);
-  auto_aim::multithread::CommandGener commandgener(shooter, aimer, cboard, plotter, true);
+  std::unique_ptr<auto_aim::Aimer> aimer;
+  std::unique_ptr<auto_aim::Shooter> shooter;
+  std::unique_ptr<auto_aim::multithread::CommandGener> commandgener;
+  if (control_ready) {
+    aimer = std::make_unique<auto_aim::Aimer>(config_path);
+    shooter = std::make_unique<auto_aim::Shooter>(config_path);
+    commandgener = std::make_unique<auto_aim::multithread::CommandGener>(
+      *shooter, *aimer, *cboard, plotter, true);
+  } else {
+    tools::logger()->info("[control] disabled: record detection/PnP/tracker only");
+  }
 
   detector.set_diagnostics(true);
-  std::atomic<bool> capture_stop{false}, capture_failed{false};
+  std::atomic<bool> capture_stop{false}, capture_failed{false}, source_done{false};
   std::exception_ptr capture_error;
   uint64_t capture_id = 0, processed = 0;
   auto processing_start = steady_clock::now();
@@ -449,8 +345,14 @@ json run_following(const std::string & config_path, tools::Exiter & exiter,
     try {
       cv::Mat img; steady_clock::time_point t; json camera_metadata;
       while (!exiter.exit() && !capture_stop) {
-        if (!camera.read_for(img,t,camera_metadata,100ms)) continue;
-        detector.push_frame(img,t,capture_id++,camera_metadata);
+        if (camera) {
+          if (!camera->read_for(img, t, camera_metadata, 100ms)) continue;
+        } else {
+          if (!video_source.read(img) || img.empty()) { source_done = true; break; }
+          t = steady_clock::now();
+          camera_metadata = json{{"source", "video"}, {"video_frame", capture_id}};
+        }
+        detector.push_frame(img, t, capture_id++, camera_metadata);
       }
     } catch (...) { capture_error=std::current_exception(); capture_failed=true; }
   });
@@ -465,18 +367,21 @@ json run_following(const std::string & config_path, tools::Exiter & exiter,
     auto_aim::multithread::MultiThreadDetector::DebugFrame captured;
     if (!detector.read_frame(captured,100ms)) {
       if (capture_failed) std::rethrow_exception(capture_error);
+      if (source_done) break;
       continue;
     }
     auto img = captured.image.clone();
     auto armors = captured.armors;
     const auto detected_armors = armors;
     const auto t = captured.timestamp;
-    Eigen::Quaterniond q = cboard.imu_at(t - 1ms);
-    mode = cboard.mode.load();
-
-    if (last_mode != mode) {
-      tools::logger()->info("Switch to {}", io::MODES[mode]);
-      last_mode = mode;
+    Eigen::Quaterniond q = Eigen::Quaterniond::Identity();
+    if (cboard) {
+      q = cboard->imu_at(t - 1ms);
+      mode = cboard->mode.load();
+      if (last_mode != mode) {
+        tools::logger()->info("Switch to {}", io::MODES[mode]);
+        last_mode = mode;
+      }
     }
 
     solver.set_R_gimbal2world(q);
@@ -485,7 +390,31 @@ json run_following(const std::string & config_path, tools::Exiter & exiter,
 
     auto targets = tracker.track(armors, t);
 
-    commandgener.push(targets, t, cboard.bullet_speed, ypr);  // 发送给决策线程
+    if (commandgener) commandgener->push(targets, t, cboard->bullet_speed, ypr);  // 发送给决策线程
+
+    // 每个检测框都解一次 PnP：xyz_in_camera / xyz_in_gimbal / ypr / 重投影角点，
+    // 由录制器直接写进 vision.jsonl，工作台只读、不再离线重算。
+    json pnp_detections = json::array();
+    for (auto & armor : armors) {
+      solver.solve(armor);
+      json corners = json::array();
+      for (const auto & point : armor.reprojected_corners) corners.push_back({point.x, point.y});
+      const auto index = static_cast<int>(pnp_detections.size());
+      pnp_detections.push_back({
+        {"index", index},
+        {"name", auto_aim::ARMOR_NAMES.at(armor.name)},
+        {"type", auto_aim::ARMOR_TYPES.at(armor.type)},
+        {"valid", armor.pnp_ok},
+        {"error_px", armor.pnp_ok ? json(armor.reprojection_error_px) : json(nullptr)},
+        {"xyz_in_camera_m", {armor.xyz_in_camera[0], armor.xyz_in_camera[1], armor.xyz_in_camera[2]}},
+        {"xyz_in_gimbal_m", {armor.xyz_in_gimbal[0], armor.xyz_in_gimbal[1], armor.xyz_in_gimbal[2]}},
+        {"ypr_in_gimbal_rad", {armor.ypr_in_gimbal[0], armor.ypr_in_gimbal[1], armor.ypr_in_gimbal[2]}},
+        {"reprojected_corners_xy", corners}});
+    }
+    json pnp = {{"source", "recorder"},
+                {"model", {{"lightbar_m", 0.056}, {"small_w_m", 0.135}, {"big_w_m", 0.230}}},
+                {"detections", pnp_detections}};
+    pnp["detection"] = pnp_detections.empty() ? json(nullptr) : pnp_detections.front();
 
     /// debug
     tools::draw_text(img, fmt::format("[{}]", tracker.state()), {10, 30}, {255, 255, 255});
@@ -508,7 +437,6 @@ json run_following(const std::string & config_path, tools::Exiter & exiter,
           armor = &a;
         }
       }  //always left
-      solver.solve(*armor);
       data["armor_x"] = armor->xyz_in_world[0];
       data["armor_y"] = armor->xyz_in_world[1];
       data["armor_yaw"] = armor->ypr_in_world[0] * 57.3;
@@ -518,7 +446,8 @@ json run_following(const std::string & config_path, tools::Exiter & exiter,
     // Tracker 只保留敌方检测；青色为本帧原图坐标中的检测四角点。
     for (const auto & armor : armors) tools::draw_points(img, armor.points, {255, 255, 0});
 
-    auto snapshot = commandgener.latest_debug();
+    std::optional<auto_aim::multithread::CommandGener::DebugSnapshot> snapshot;
+    if (commandgener) snapshot = commandgener->latest_debug();
     if (snapshot) {
       data["debug"]["result_age_s"] =
         tools::delta_time(std::chrono::steady_clock::now(), snapshot->generated_time);
@@ -585,7 +514,7 @@ json run_following(const std::string & config_path, tools::Exiter & exiter,
     // 云台响应情况
     data["gimbal_yaw"] = ypr[0] * 57.3;
     data["gimbal_pitch"] = ypr[1] * 57.3;
-    data["bullet_speed"] = cboard.bullet_speed.load();
+    data["bullet_speed"] = cboard ? cboard->bullet_speed.load() : 0.0;
 
     tools::draw_text(img, "cyan: detected  green: current model (all plates)  red: future aim", {10, 60}, {255, 255, 255});
 
@@ -595,11 +524,13 @@ json run_following(const std::string & config_path, tools::Exiter & exiter,
       {"camera",captured.camera_metadata},{"detector",captured.detector_diagnostics},
       {"detections",json::array()},{"timings_ms",{{"pipeline",duration<double,std::milli>(steady_clock::now()-t0).count()},
         {"image_age",duration<double,std::milli>(steady_clock::now()-t).count()}}},
-      {"tracker",data},{"communication",cboard.status()},
+      {"tracker",data},{"pnp",pnp},
+      {"communication",cboard ? cboard->status() : json(nullptr)},
       {"communication_snapshot_observed_host_ns",monotonic_ns()},
-      {"imu",{{"used_quaternion_wxyz",{q.w(),q.x(),q.y(),q.z()}},
+      {"imu",cboard ? json({{"used_quaternion_wxyz",{q.w(),q.x(),q.y(),q.z()}},
         {"requested_host_steady_ns",monotonic_ns(t-1ms)},
-        {"clock_alignment","host_receipt_interpolation_not_verified_exposure_alignment"}}}};
+        {"clock_alignment","host_receipt_interpolation_not_verified_exposure_alignment"}})
+        : json(nullptr)}};
     for (const auto & armor : detected_armors) {
       json corners=json::array();
       for (auto point : armor.points) corners.push_back({point.x,point.y});
@@ -616,15 +547,40 @@ json run_following(const std::string & config_path, tools::Exiter & exiter,
         {"shoot",snapshot->command.shoot},{"yaw_rad",snapshot->command.yaw},
         {"pitch_rad",snapshot->command.pitch}};
     } else logged["command_snapshot"]=nullptr;
+
+    // 工作台 Session：每帧写 vision.jsonl / frames.csv / 视频（含上面算好的 pnp 块）。
+    if (session_recorder.recording_enabled()) {
+      json session_frame = logged;
+      session_frame["image"] = {{"width", img.cols}, {"height", img.rows},
+                                {"channels", img.channels()}, {"encoding", "BGR8"},
+                                {"is_raw", true}};
+      session_frame["timestamps"]["capture_timestamp_ns"] = monotonic_ns(t);
+      session_frame["timestamps"]["process_timestamp_ns"] = monotonic_ns(steady_clock::now());
+      tools::FrameMeta session_meta;
+      session_meta.frame_id = captured.frame_id;
+      session_meta.capture_timestamp_ns = monotonic_ns(t);
+      session_meta.process_timestamp_ns = monotonic_ns(steady_clock::now());
+      session_meta.width = img.cols;
+      session_meta.height = img.rows;
+      session_meta.detect_ok = !armors.empty();
+      session_meta.armor_count = static_cast<int>(armors.size());
+      session_meta.target_valid = !targets.empty();
+      session_meta.process_ms = duration<double, std::milli>(steady_clock::now() - t0).count();
+      session_meta.source_kind = camera ? "camera" : "video";
+      session_recorder.record_frame(img.clone(), session_meta, session_frame);
+    }
+
     recorder.record_frame(captured.image,std::move(logged));
     ++processed;
 
     plotter.plot(data);
 
-    cv::resize(img, img, {}, 0.5, 0.5);  // 显示时缩小图片尺寸
-    cv::imshow("reprojection", img);
-    auto key = cv::waitKey(1);
-    if (key == 'q') break;
+    if (!headless) {
+      cv::resize(img, img, {}, 0.5, 0.5);  // 显示时缩小图片尺寸
+      cv::imshow("reprojection", img);
+      auto key = cv::waitKey(1);
+      if (key == 'q') break;
+    }
   }
 
   }
@@ -635,12 +591,15 @@ json run_following(const std::string & config_path, tools::Exiter & exiter,
   }
   capture_stop=true;
   if (detect_thread.joinable()) detect_thread.join();
-  return {{"processed_frames",processed},{"camera_stats",camera.diagnostics()},
+  return {{"processed_frames",processed},
+    {"control_ready",control_ready},
+    {"source_kind",camera ? "camera" : "video"},
+    {"camera_stats",camera ? camera->diagnostics() : json(nullptr)},
     {"detector_stats",detector.diagnostics()},
     {"processing_duration_s",duration<double>(steady_clock::now()-processing_start).count()},
     {"processing_fps",processed/std::max(1e-9,duration<double>(steady_clock::now()-processing_start).count())},
-    {"shooting_enabled",YAML::LoadFile(config_path)["auto_fire"].as<bool>()},
-    {"window","reprojection"}};
+    {"shooting_enabled",YAML::LoadFile(config_path)["auto_fire"].as<bool>(false)},
+    {"window",headless ? "none" : "reprojection"}};
 
 
 }

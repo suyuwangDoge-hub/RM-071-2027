@@ -70,9 +70,27 @@ void Solver::solve(Armor & armor) const
     (armor.type == ArmorType::big) ? BIG_ARMOR_POINTS : SMALL_ARMOR_POINTS;
 
   cv::Vec3d rvec, tvec;
-  cv::solvePnP(
+  const bool solved = cv::solvePnP(
     object_points, armor.points, camera_matrix_, distort_coeffs_, rvec, tvec, false,
     cv::SOLVEPNP_IPPE);
+
+  // 录制所需的原始解算结果：相机系平移、解算位姿的重投影角点与误差。
+  // PnP 由录制器在拿到这一帧时就写好，工作台只读不再重算。
+  armor.pnp_ok = solved && std::isfinite(tvec[2]) && tvec[2] > 0.0;
+  armor.reprojected_corners.clear();
+  armor.reprojection_error_px = -1.0;
+  cv::cv2eigen(tvec, armor.xyz_in_camera);
+  if (armor.pnp_ok && armor.points.size() >= 4) {
+    std::vector<cv::Point2f> projected;
+    cv::projectPoints(object_points, rvec, tvec, camera_matrix_, distort_coeffs_, projected);
+    if (projected.size() >= armor.points.size()) {
+      double sum = 0.0;
+      for (std::size_t i = 0; i < armor.points.size(); ++i)
+        sum += cv::norm(projected[i] - armor.points[i]);
+      armor.reprojection_error_px = sum / static_cast<double>(armor.points.size());
+      armor.reprojected_corners = projected;
+    }
+  }
 
   Eigen::Vector3d xyz_in_camera;
   cv::cv2eigen(tvec, xyz_in_camera);

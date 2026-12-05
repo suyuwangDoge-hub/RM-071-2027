@@ -106,6 +106,12 @@ struct Armor
 
   double yaw_raw;  // rad
 
+  // PnP 解算结果（录制器直接写进 vision.jsonl 的 pnp 字段，工作台不再离线重算）
+  bool pnp_ok = false;                          // solvePnP 成功且深度为正
+  Eigen::Vector3d xyz_in_camera = Eigen::Vector3d::Zero();  // 相机系平移（m）
+  std::vector<cv::Point2f> reprojected_corners;  // 解算位姿重投影的 4 个角点（px）
+  double reprojection_error_px = -1.0;           // 4 个角点平均重投影误差（px）
+
   Armor(const Lightbar & left, const Lightbar & right);
   Armor(
     int class_id, float confidence, const cv::Rect & box, std::vector<cv::Point2f> armor_keypoints);
