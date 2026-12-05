@@ -554,12 +554,15 @@ json run_following(const std::string & config_path, tools::Exiter & exiter,
       session_frame["image"] = {{"width", img.cols}, {"height", img.rows},
                                 {"channels", img.channels()}, {"encoding", "BGR8"},
                                 {"is_raw", true}};
-      session_frame["timestamps"]["capture_timestamp_ns"] = monotonic_ns(t);
-      session_frame["timestamps"]["process_timestamp_ns"] = monotonic_ns(steady_clock::now());
+      // 时间戳只取一次：CSV 与 JSONL 必须逐位一致（check_session 会逐帧比对）。
+      const auto capture_ns = monotonic_ns(t);
+      const auto process_ns = monotonic_ns(steady_clock::now());
+      session_frame["timestamps"]["capture_timestamp_ns"] = capture_ns;
+      session_frame["timestamps"]["process_timestamp_ns"] = process_ns;
       tools::FrameMeta session_meta;
       session_meta.frame_id = captured.frame_id;
-      session_meta.capture_timestamp_ns = monotonic_ns(t);
-      session_meta.process_timestamp_ns = monotonic_ns(steady_clock::now());
+      session_meta.capture_timestamp_ns = capture_ns;
+      session_meta.process_timestamp_ns = process_ns;
       session_meta.width = img.cols;
       session_meta.height = img.rows;
       session_meta.detect_ok = !armors.empty();
