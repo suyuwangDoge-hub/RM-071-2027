@@ -103,6 +103,36 @@ int64_t monotonic_ns(steady_clock::time_point t = steady_clock::now())
   return duration_cast<nanoseconds>(t.time_since_epoch()).count();
 }
 
+// 2026-12-06：每帧只保留一个候选（最终留下来的那个）。
+// 1) 有 status=kept 的候选就保留（通常 1 个；一帧两块板时 2 个）；
+// 2) 没有任何成功候选时，只有 reason=nms_suppressed 才保留分数最高的那个，
+//    用来区分“objectness 没过 / 被名字或类型刷掉 / 被 NMS 刷掉”；
+// 3) 其它情况清空 candidates，但 counts.* 不动，漏斗信息仍然完整。
+void trim_candidates(json & diagnostics)
+{
+  auto it = diagnostics.find("candidates");
+  if (it == diagnostics.end() || !it->is_array() || it->empty()) return;
+  json kept = json::array();
+  for (const auto & candidate : *it) {
+    if (candidate.value("status", "") == "kept") kept.push_back(candidate);
+  }
+  if (kept.empty()) {
+    const json * best = nullptr;
+    double best_score = -1.0;
+    for (const auto & candidate : *it) {
+      if (candidate.value("reason", "") != "nms_suppressed") continue;
+      const double score = candidate.value("yolo_score", 0.0);
+      if (score > best_score) {
+        best_score = score;
+        best = &candidate;
+      }
+    }
+    if (best) kept.push_back(*best);
+  }
+  diagnostics["candidates"] = kept;
+  diagnostics["candidates_recorded"] = kept.size();
+}
+
 json run_following(const std::string &, tools::Exiter &, tools::Recorder &,
                    tools::SessionRecorder &, const std::string &, steady_clock::time_point, int,
                    const std::string &, bool, bool);
@@ -518,10 +548,15 @@ json run_following(const std::string & config_path, tools::Exiter & exiter,
 
     tools::draw_text(img, "cyan: detected  green: current model (all plates)  red: future aim", {10, 60}, {255, 255, 255});
 
+    // 2026-12-06：每帧只保留一个候选（最终留下来的那个）。没有成功候选时，
+    // 只有“被 NMS 刷掉”才保留分数最高的那个，用来区分是 NMS 还是其它过滤把框刷掉的。
+    json diagnostics = captured.detector_diagnostics;
+    trim_candidates(diagnostics);
+
     json logged = {{"type","frame"},{"run_id",run_id},{"frame_id",captured.frame_id},
       {"time_s",duration<double>(t-run_start).count()},
       {"timestamps",{{"host_receive_ns",monotonic_ns(t)},{"capture_time_ns",nullptr}}},
-      {"camera",captured.camera_metadata},{"detector",captured.detector_diagnostics},
+      {"camera",captured.camera_metadata},{"detector",diagnostics},
       {"detections",json::array()},{"timings_ms",{{"pipeline",duration<double,std::milli>(steady_clock::now()-t0).count()},
         {"image_age",duration<double,std::milli>(steady_clock::now()-t).count()}}},
       {"tracker",data},{"pnp",pnp},
