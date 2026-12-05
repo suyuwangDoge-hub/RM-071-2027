@@ -3,15 +3,20 @@
 camera_config: configs/camera_test.yaml
 yolo_config: configs/auto_yolo.yaml
 
-# Camera sweep starts at the current 2.5 ms working point; fine_levels inserts midpoints.
-exposure_us: [2500, 10000, 20000, 40000, 80000]
-gain_db: [0, 6, 10, 14, 16.9]
+# 2027-12 细网格（基于 AutoTuning_20261204_221721「旋转靶车第一次测试」实测边界重设）：
+#   实测工作区(D量100%): 2.5ms×15.4-16.9dB、6.25ms×0-10dB、10ms×3-6dB
+#   实测失败区: 2.5ms×0-6dB(欠曝)、6.25ms×12-16.9dB(过曝)、10ms×0dB
+#   原20/40/80ms 未测到 → 本网格聚焦 2.5-12.5ms 并加密 6 个中间曝光档。
+#   目标：把"能多板稳定识别"的边界（2.5ms 低增益、6.25ms 高增益悬崖、10ms 低增益）测细。
+exposure_us: [2500, 3750, 5000, 6250, 7500, 10000, 12500]
+gain_db: [0, 4, 8, 10, 12, 14, 16, 16.9]
 
 enemy_color: "red"
 
 fps: 30
 settle_frames: 10
-capture_frames: 20
+# 每组采集 80 帧（≈2.7 s @30fps），覆盖旋转靶车相位；旧版 20 帧(0.67s)窗口太短。
+capture_frames: 80
 frame_step: 1
 
 # score/NMS are fixed (not part of the five experiment dimensions).
@@ -25,21 +30,23 @@ pnp_enabled: true
 pnp_calibration: configs/calibration.yaml
 pnp_max_error_px: 5.0
 
-# The only recognition threshold swept; dense around the current 0.8.
-min_confidence: [0.7, 0.75, 0.8, 0.85, 0.9]
+# 阈值只保留工作区附近两档（0.8/0.85），减少实验数。
+min_confidence: [0.8, 0.85]
 min_confidence_fine: []
 
-# A/B dimensions, not just fixed config.
-use_traditional: [true, false]
-use_roi: [false, true]
+# 已验证 use_traditional 只改角点精度、不改检出数量（24/27 行角点不同），
+# 与"多板覆盖"指标无关 → 本网格固定 false，避免浪费一半实验。
+use_traditional: [false]
+# 目标不会移出画面，用全画幅，避免 ROI 裁切误差。
+use_roi: [false]
 
-# 5×5 coarse + one midpoint = 9×9 camera captures.
-fine_levels: 1
+# 手工细网格，不再自动插中点。
+fine_levels: 0
 
 max_captures: 0
 max_experiments: 0
 
-# Lossless PNG is optional; 81×20 full-resolution frames are multi-GB.
+# Lossless PNG is optional; 56×80 full-resolution frames are multi-GB.
 save_lossless: false
 
 output_dir: auto_runs

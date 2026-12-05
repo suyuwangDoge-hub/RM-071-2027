@@ -1284,6 +1284,7 @@ int main(int argc, char ** argv)
       std::vector<json> roi_rows;
       RoiAccumulator roi_acc;
       std::vector<double> confidences;
+      std::vector<int> plate_counts;  // 每帧检出的装甲板数，用于多板指标
       std::vector<double> inference_ms;
       std::vector<double> pnp_errors;
       int pnp_attempts = 0;
@@ -1316,6 +1317,7 @@ int main(int argc, char ** argv)
         inference_ms.push_back(elapsed);
         ++frames_processed;
         if (armors.empty()) ++empty_frames;
+        plate_counts.push_back(static_cast<int>(armors.size()));
         double frame_conf_sum = 0;
         int detection_index = 0;
         for (const auto & armor : armors) {
@@ -1447,12 +1449,43 @@ int main(int argc, char ** argv)
         roi_average(roi_acc.background_noise, roi_acc.background_frames);
       row["background_detections"] =
         roi_average(roi_acc.background_detections, roi_acc.background_frames);
+      // 多板指标：不再用"有无 1 个检出"，改为"每帧 >=2 块板的占比"+"多板连续性"。
+      int multi_frames = 0;
+      int run_max = 0;
+      int streak5_frames = 0;
+      {
+        int run = 0;
+        std::vector<int> run_lengths;
+        for (std::size_t i = 0; i < plate_counts.size(); ++i) {
+          if (plate_counts[i] >= 2) {
+            ++run;
+            ++multi_frames;
+          } else if (run > 0) {
+            run_lengths.push_back(run);
+            if (run > run_max) run_max = run;
+            run = 0;
+          }
+        }
+        if (run > 0) {
+          run_lengths.push_back(run);
+          if (run > run_max) run_max = run;
+        }
+        for (int length : run_lengths)
+          if (length >= 5) streak5_frames += length;
+      }
+      const double multi_plate_rate =
+        frames_processed > 0 ? static_cast<double>(multi_frames) / frames_processed : 0.0;
+      const double multi_plate_streak5_rate =
+        frames_processed > 0 ? static_cast<double>(streak5_frames) / frames_processed : 0.0;
+      row["multi_plate_frames"] = multi_frames;
+      row["multi_plate_rate"] = multi_plate_rate;
+      row["multi_plate_run_max"] = run_max;
+      row["multi_plate_streak5_frames"] = streak5_frames;
+      row["multi_plate_streak5_rate"] = multi_plate_streak5_rate;
       const double detection_rate = 1.0 - empty_ratio;
       row["detection_positive"] = !confidences.empty();
-      // Without GT, favour "armor is found" over raw confidence: a missed armor is worse
-      // than a lower-confidence detection. This is a screening score, not accuracy.
-      row["objective_score"] =
-        confidences.empty() ? 0.0 : detection_rate * (0.5 + 0.5 * mean_conf);
+      // 2027-12 指标：多板覆盖(0.6) + 多板连续性(0.4)。无 GT，不做精度评价。
+      row["objective_score"] = 0.6 * multi_plate_rate + 0.4 * multi_plate_streak5_rate;
       row["experiment_status"] = "SUCCESS";
 
       write_csv(package / "tables" / "detections" / (experiment_id + ".csv"),
@@ -1583,7 +1616,9 @@ int main(int argc, char ** argv)
     "armor_mean_brightness", "armor_contrast", "armor_sharpness", "left_lightbar_saturation",
     "left_lightbar_edge", "right_lightbar_saturation", "right_lightbar_edge", "corner_sharpness",
     "corner_edge", "background_noise", "background_detections", "mean_confidence",
-    "median_confidence", "empty_detection_ratio", "detection_positive", "precision", "recall",
+    "median_confidence", "empty_detection_ratio", "detection_positive", "multi_plate_frames",
+    "multi_plate_rate", "multi_plate_run_max", "multi_plate_streak5_frames",
+    "multi_plate_streak5_rate", "precision", "recall",
     "f1", "corner_error", "inference_mean_ms", "inference_p95_ms", "inference_fps",
     "pnp_attempts", "pnp_valid_count", "pnp_valid_ratio", "pnp_mean_error_px",
     "objective_score", "rank", "gt_available", "experiment_status", "failure_reason"};
@@ -1601,6 +1636,9 @@ int main(int argc, char ** argv)
                        {"experiment_id", row["experiment_id"]},
                        {"capture_id", row["capture_id"]},
                        {"objective_score", row["objective_score"]},
+                       {"multi_plate_rate", row["multi_plate_rate"]},
+                       {"multi_plate_streak5_rate", row["multi_plate_streak5_rate"]},
+                       {"multi_plate_run_max", row["multi_plate_run_max"]},
                        {"mean_confidence", row["mean_confidence"]},
                        {"empty_detection_ratio", row["empty_detection_ratio"]}});
   }
@@ -1622,11 +1660,14 @@ int main(int argc, char ** argv)
                "full configured grid unless a non-zero max_captures/max_experiments budget was "
                "set; skipped values are listed in parameter_space.json"},
               {"objective_definition",
-               "detection_rate * (0.5 + 0.5*mean_confidence); no GT, so precision/recall/F1 "
-               "are null"},
+               "0.6*multi_plate_rate + 0.4*multi_plate_streak5_rate; multi_plate_rate = "
+               "fraction of frames with >=2 armor detections, streak5_rate = fraction of "
+               "frames inside >=5-frame consecutive multi-plate runs; no GT, so "
+               "precision/recall/F1 are null"},
               {"note",
                "no ground truth: precision/recall/F1/corner_error are not computed; "
-               "objective favours detection coverage over raw confidence"}});
+               "objective favours multi-plate coverage and continuity (tracking-relevant), "
+               "not raw detection count or confidence"}});
   const bool has_positive =
     !ranked.empty() && ranked.front().value("objective_score", 0.0) > 0.0;
   if (has_positive) {
@@ -1643,7 +1684,8 @@ int main(int argc, char ** argv)
                           {"use_roi", ranked.front()["use_roi"]}}},
                 {"gt_available", false},
                 {"ranking_basis",
-                 "heuristic detection-coverage objective only; no GT accuracy"}});
+                 "multi-plate coverage + continuity objective (0.6*multi_plate_rate + "
+                 "0.4*multi_plate_streak5_rate); no GT accuracy"}});
   } else {
     write_json(package / "results" / "best_parameters.json",
                {{"experiment_id", nullptr},
