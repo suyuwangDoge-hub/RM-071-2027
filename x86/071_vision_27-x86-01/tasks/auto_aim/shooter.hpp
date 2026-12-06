@@ -13,6 +13,10 @@ class Shooter
 public:
   Shooter(const std::string & config_path);
 
+  double judge_distance() const { return judge_distance_; }
+  double first_tolerance() const { return first_tolerance_; }
+  double second_tolerance() const { return second_tolerance_; }
+
   bool shoot(
     const io::Command & command, const auto_aim::Aimer & aimer,
     const std::list<auto_aim::Target> & targets, const Eigen::Vector3d & gimbal_pos);

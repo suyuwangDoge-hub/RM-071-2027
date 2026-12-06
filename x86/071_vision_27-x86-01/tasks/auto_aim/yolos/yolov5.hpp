@@ -21,6 +21,11 @@ public:
   void set_diagnostics(bool enabled) override;
   nlohmann::json diagnostics() const override { return diagnostics_; }
 
+  // 2026-12-06：供多线程检测器把 ROI/偏移写进每帧诊断（调 ROI 与坐标还原要用）
+  bool use_roi() const { return use_roi_; }
+  cv::Rect roi() const { return roi_; }
+  cv::Point2f offset() const { return offset_; }
+
   std::list<Armor> detect(const cv::Mat & bgr_img, int frame_count) override;
 
   std::list<Armor> postprocess(

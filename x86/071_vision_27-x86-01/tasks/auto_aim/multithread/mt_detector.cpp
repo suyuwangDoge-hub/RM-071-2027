@@ -138,6 +138,17 @@ MultiThreadDetector::DebugFrame MultiThreadDetector::complete(
     };
     diagnostic["frame_id"] = packet.frame_id;
     diagnostic["network_output_shape"] = output_shape;
+    // 2026-12-06：ROI / letterbox / 输入尺寸（调 ROI 和坐标还原时用）
+    {
+      const auto roi = yolo_.roi();
+      const auto offset = yolo_.offset();
+      diagnostic["input"] = {
+        {"use_roi", yolo_.use_roi()},
+        {"roi", {{"x", roi.x}, {"y", roi.y}, {"width", roi.width}, {"height", roi.height}}},
+        {"offset", {{"x", offset.x}, {"y", offset.y}}},
+        {"scale", packet.scale},
+        {"source", {{"width", packet.image.cols}, {"height", packet.image.rows}}}};
+    }
     diagnostic["detection_start_steady_ns"] = ns(packet.preprocess_start);
     diagnostic["detection_end_steady_ns"] = ns(end);
     diagnostic["async_submit_steady_ns"] = ns(packet.submitted);

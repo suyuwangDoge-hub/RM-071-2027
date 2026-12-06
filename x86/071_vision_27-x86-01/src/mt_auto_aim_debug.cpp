@@ -141,8 +141,25 @@ void trim_candidates(json & diagnostics)
       kept.push_back(fallback);
     }
   }
-  diagnostics["candidates"] = kept;
-  diagnostics["candidates_recorded"] = kept.size();
+  // 精简候选：只留 detection_index / candidate_index / 分数 / 角点 / 框 / 状态 / 原因
+  static const std::array<const char *, 8> kCandidateKeys = {
+    "candidate_index", "detection_index", "yolo_score", "corners_raw", "corners_refined",
+    "bbox_xywh", "status", "reason"};
+  json slim = json::array();
+  for (const auto & candidate : kept) {
+    json item = json::object();
+    for (const auto * key : kCandidateKeys) {
+      if (candidate.contains(key)) item[key] = candidate.at(key);
+    }
+    slim.push_back(item);
+  }
+  diagnostics["candidates"] = slim;
+  diagnostics["candidates_recorded"] = slim.size();
+  // 删掉每帧都一样的常量诊断字段（2026-12-06 确认）
+  for (const auto * key : {"network_output_shape", "output_shape", "candidate_limit",
+                           "candidates_truncated"}) {
+    diagnostics.erase(key);
+  }
 }
 
 json run_following(const std::string &, tools::Exiter &, tools::Recorder &,
@@ -413,6 +430,7 @@ json run_following(const std::string & config_path, tools::Exiter & exiter,
       continue;
     }
     auto img = captured.image.clone();
+    const auto t_read = std::chrono::steady_clock::now();
     auto armors = captured.armors;
     const auto detected_armors = armors;
     const auto t = captured.timestamp;
@@ -430,13 +448,18 @@ json run_following(const std::string & config_path, tools::Exiter & exiter,
 
     Eigen::Vector3d ypr = tools::eulers(solver.R_gimbal2world(), 2, 1, 0);
 
+    const auto t_track_start = std::chrono::steady_clock::now();
     auto targets = tracker.track(armors, t);
+    const auto t_track_end = std::chrono::steady_clock::now();
 
+    const auto t_command_start = std::chrono::steady_clock::now();
     if (commandgener) commandgener->push(targets, t, cboard->bullet_speed, ypr);  // 发送给决策线程
+    const auto t_command_end = std::chrono::steady_clock::now();
 
     // 每个检测框都解一次 PnP：xyz_in_camera / xyz_in_gimbal / ypr / 重投影角点，
     // 由录制器直接写进 vision.jsonl，工作台只读、不再离线重算。
     json pnp_detections = json::array();
+    const auto t_solve_start = std::chrono::steady_clock::now();
     for (auto & armor : armors) {
       solver.solve(armor);
       json corners = json::array();
@@ -451,8 +474,11 @@ json run_following(const std::string & config_path, tools::Exiter & exiter,
         {"xyz_in_camera_m", {armor.xyz_in_camera[0], armor.xyz_in_camera[1], armor.xyz_in_camera[2]}},
         {"xyz_in_gimbal_m", {armor.xyz_in_gimbal[0], armor.xyz_in_gimbal[1], armor.xyz_in_gimbal[2]}},
         {"ypr_in_gimbal_rad", {armor.ypr_in_gimbal[0], armor.ypr_in_gimbal[1], armor.ypr_in_gimbal[2]}},
+        {"yaw_raw_rad", armor.yaw_raw},
+        {"yaw_world_rad", armor.ypr_in_world[0]},
         {"reprojected_corners_xy", corners}});
     }
+    const auto t_solve_end = std::chrono::steady_clock::now();
     json pnp = {{"source", "recorder"},
                 {"model", {{"lightbar_m", 0.056}, {"small_w_m", 0.135}, {"big_w_m", 0.230}}},
                 {"detections", pnp_detections}};
@@ -551,7 +577,36 @@ json run_following(const std::string & config_path, tools::Exiter & exiter,
       data["nis_fail"] = target.ekf().data.at("nis_fail");
       data["nees_fail"] = nullptr;
       data["recent_nis_failures"] = target.ekf().data.at("recent_nis_failures");
+
+      // 2026-12-06：补齐跟踪的调参字段（2026-12-07 确认口径）
+      json model_armors = json::array();
+      for (std::size_t i = 0; i < armor_xyza_list.size(); ++i) {
+        const auto & xyza = armor_xyza_list[i];
+        auto image_points =
+          solver.reproject_armor(xyza.head(3), xyza[3], target.armor_type, target.name);
+        json model_corners = json::array();
+        for (const auto & point : image_points) model_corners.push_back({point.x, point.y});
+        model_armors.push_back({{"model_armor_id", static_cast<int>(i)},
+          {"xyza_in_world", {xyza[0], xyza[1], xyza[2], xyza[3]}},
+          {"corners_xy", model_corners}});
+      }
+      json p_diag = json::array();
+      for (int i = 0; i < target.ekf().P.rows(); ++i) p_diag.push_back(target.ekf().P(i, i));
+      data["target"] = {
+        {"name", auto_aim::ARMOR_NAMES.at(target.name)},
+        {"type", auto_aim::ARMOR_TYPES.at(target.armor_type)},
+        {"last_id", target.last_id},
+        {"jumped", target.jumped},
+        {"isinit", target.isinit},
+        {"state_timestamp_ns", monotonic_ns(target.timestamp())},
+        {"center_xyz_in_world_m", {x[0], x[2], x[4]}},
+        {"center_velocity_world_mps", {x[1], x[3], x[5]}},
+        {"model_armors", model_armors}};
+      data["ekf_P_diag"] = p_diag;
     }
+
+    data["state"] = tracker.state();
+    data["target_count"] = targets.size();
 
     // 云台响应情况
     data["gimbal_yaw"] = ypr[0] * 57.3;
@@ -565,26 +620,57 @@ json run_following(const std::string & config_path, tools::Exiter & exiter,
     json diagnostics = captured.detector_diagnostics;
     trim_candidates(diagnostics);
 
-    json logged = {{"type","frame"},{"run_id",run_id},{"frame_id",captured.frame_id},
+    json logged = {{"frame_id",captured.frame_id},
       {"time_s",duration<double>(t-run_start).count()},
-      {"timestamps",{{"host_receive_ns",monotonic_ns(t)},{"capture_time_ns",nullptr}}},
+      {"timestamps",{{"capture_timestamp_ns",monotonic_ns(t)},
+        {"process_timestamp_ns",monotonic_ns(steady_clock::now())}}},
       {"camera",captured.camera_metadata},{"detector",diagnostics},
-      {"detections",json::array()},{"timings_ms",{{"pipeline",duration<double,std::milli>(steady_clock::now()-t0).count()},
+      {"detections",json::array()},
+      {"timings_ms",{
+        {"queue_wait",duration<double,std::milli>(t_read-t0).count()},
+        {"frame_age",duration<double,std::milli>(t_read-t).count()},
+        {"pnp",duration<double,std::milli>(t_solve_end-t_solve_start).count()},
+        {"track",duration<double,std::milli>(t_track_end-t_track_start).count()},
+        {"command",duration<double,std::milli>(t_command_end-t_command_start).count()},
+        {"loop",duration<double,std::milli>(steady_clock::now()-t0).count()},
         {"image_age",duration<double,std::milli>(steady_clock::now()-t).count()}}},
       {"tracker",data},{"pnp",pnp},
       {"communication",cboard ? cboard->status() : json(nullptr)},
       {"communication_snapshot_observed_host_ns",monotonic_ns()},
       {"imu",cboard ? json({{"used_quaternion_wxyz",{q.w(),q.x(),q.y(),q.z()}},
+        {"ypr_rad",{ypr[0],ypr[1],ypr[2]}},
         {"requested_host_steady_ns",monotonic_ns(t-1ms)},
         {"clock_alignment","host_receipt_interpolation_not_verified_exposure_alignment"}})
         : json(nullptr)}};
+    // 瞄准调试（只有接上 CAN/IMU、开了决策线程时才有）
+    if (snapshot) {
+      const auto & aim_debug = snapshot->aim;
+      json aimer_block = {
+        {"status", aim_debug.status},
+        {"raw_bullet_speed_mps", aim_debug.raw_bullet_speed},
+        {"used_bullet_speed_mps", aim_debug.used_bullet_speed},
+        {"speed_fallback", aim_debug.speed_fallback},
+        {"delay_s", aim_debug.delay_s},
+        {"fly_time_s", aim_debug.fly_time_s},
+        {"high_speed_branch", aim_debug.high_speed_branch},
+        {"image_time_ns", monotonic_ns(aim_debug.image_time)},
+        {"prediction_time_ns", monotonic_ns(aim_debug.prediction_time)}};
+      aimer_block["selected_plate"] = snapshot->point.valid
+        ? json{{"xyza", {snapshot->point.xyza[0], snapshot->point.xyza[1],
+                          snapshot->point.xyza[2], snapshot->point.xyza[3]}}}
+        : json(nullptr);
+      logged["aimer"] = aimer_block;
+    } else {
+      logged["aimer"] = nullptr;
+    }
     for (const auto & armor : detected_armors) {
       json corners=json::array();
       for (auto point : armor.points) corners.push_back({point.x,point.y});
       const auto box=cv::boundingRect(armor.points);
       logged["detections"].push_back({{"name",auto_aim::ARMOR_NAMES.at(armor.name)},
         {"color",auto_aim::COLORS.at(armor.color)},{"type",auto_aim::ARMOR_TYPES.at(armor.type)},
-        {"yolo_score",armor.confidence},{"corner_scores",nullptr},{"corners_xy",corners},
+        {"yolo_score",armor.confidence},{"corners_xy",corners},
+        {"center_xy",{armor.center.x,armor.center.y}},
         {"bbox_xywh",{box.x,box.y,box.width,box.height}}});
     }
     if (snapshot) {
@@ -592,7 +678,13 @@ json run_following(const std::string & config_path, tools::Exiter & exiter,
         {"image_host_steady_ns",monotonic_ns(snapshot->aim.image_time)},
         {"has_target",snapshot->has_target},{"control",snapshot->command.control},
         {"shoot",snapshot->command.shoot},{"yaw_rad",snapshot->command.yaw},
-        {"pitch_rad",snapshot->command.pitch}};
+        {"pitch_rad",snapshot->command.pitch},
+        {"horizon_distance_m",snapshot->command.horizon_distance}};
+      if (shooter) {
+        logged["command_snapshot"]["judge_distance_m"] = shooter->judge_distance();
+        logged["command_snapshot"]["first_tolerance"] = shooter->first_tolerance();
+        logged["command_snapshot"]["second_tolerance"] = shooter->second_tolerance();
+      }
     } else logged["command_snapshot"]=nullptr;
 
     // 工作台 Session：每帧写 vision.jsonl / frames.csv / 视频（含上面算好的 pnp 块）。
@@ -620,6 +712,8 @@ json run_following(const std::string & config_path, tools::Exiter & exiter,
       session_recorder.record_frame(img.clone(), session_meta, session_frame);
     }
 
+    // tools::Recorder（run 目录下的诊断帧）要求每帧带 run_id；Session 的 vision.jsonl 不带。
+    logged["run_id"] = run_id;
     recorder.record_frame(captured.image,std::move(logged));
     ++processed;
 

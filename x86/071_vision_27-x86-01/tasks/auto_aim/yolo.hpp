@@ -18,6 +18,11 @@ public:
 
   virtual std::list<Armor> postprocess(
     double scale, cv::Mat & output, const cv::Mat & bgr_img, int frame_count) = 0;
+
+  // 2026-12-06：ROI / 偏移查询（多线程检测器写每帧诊断用）
+  virtual bool use_roi() const { return false; }
+  virtual cv::Rect roi() const { return {}; }
+  virtual cv::Point2f offset() const { return {}; }
 };
 
 class YOLO
@@ -32,6 +37,10 @@ public:
 
   std::list<Armor> postprocess(
     double scale, cv::Mat & output, const cv::Mat & bgr_img, int frame_count);
+
+  bool use_roi() const { return yolo_ ? yolo_->use_roi() : false; }
+  cv::Rect roi() const { return yolo_ ? yolo_->roi() : cv::Rect(); }
+  cv::Point2f offset() const { return yolo_ ? yolo_->offset() : cv::Point2f(); }
 
 private:
   std::unique_ptr<YOLOBase> yolo_;

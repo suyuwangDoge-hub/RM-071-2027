@@ -687,9 +687,9 @@ struct SessionRecorder::Impl
 
     if (options.record_telemetry) {
       json record = frame->telemetry.is_object() ? std::move(frame->telemetry) : json::object();
+      // 2026-12-06：schema_version 保留（check_session 逐帧校验）；
+      // type/session_id 只在 session_info.json 里写，不再每帧重复。
       record["schema_version"] = SCHEMA_VERSION;
-      record["type"] = "vision_frame";
-      record["session_id"] = session_id_value;
       record["frame_id"] = meta.frame_id;
       if (!record.contains("timestamps") || !record["timestamps"].is_object())
         record["timestamps"] = {{"capture_timestamp_ns", meta.capture_timestamp_ns},
@@ -697,8 +697,7 @@ struct SessionRecorder::Impl
       record["record"] = {
         {"record_status", status},
         {"video_file", has_video ? json(frame->video_file) : json(nullptr)},
-        {"video_frame_index", has_video ? json(frame->video_index) : json(nullptr)},
-        {"telemetry_written", true}};
+        {"video_frame_index", has_video ? json(frame->video_index) : json(nullptr)}};
       if (record.contains("timings_ms") && record["timings_ms"].is_object())
         record["timings_ms"]["record_queue_age_ms"] =
           std::chrono::duration<double, std::milli>(

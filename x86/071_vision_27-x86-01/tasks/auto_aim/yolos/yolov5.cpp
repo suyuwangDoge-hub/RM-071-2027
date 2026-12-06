@@ -131,6 +131,15 @@ std::list<Armor> YOLOV5::detect(const cv::Mat & raw_img, int frame_count)
   if (diagnostics_enabled_) {
     const auto end = Clock::now();
     diagnostics_["network_output_shape"] = output_shape;
+    // 2026-12-06：把 ROI / letterbox 的实际输入信息记下来（调 ROI 与坐标还原时要用）
+    diagnostics_["input"] = {
+      {"use_roi", use_roi_},
+      {"roi",
+       {{"x", roi_.x}, {"y", roi_.y}, {"width", roi_.width}, {"height", roi_.height}}},
+      {"offset", {{"x", offset_.x}, {"y", offset_.y}}},
+      {"scale", scale},
+      {"letterbox", {{"width", w}, {"height", h}}},
+      {"source", {{"width", raw_img.cols}, {"height", raw_img.rows}}}};
     diagnostics_["timing_ms"]["preprocess"] = milliseconds(detection_start, inference_start);
     diagnostics_["timing_ms"]["inference"] = milliseconds(inference_start, postprocess_start);
     diagnostics_["timing_ms"]["postprocess"] = milliseconds(postprocess_start, end);

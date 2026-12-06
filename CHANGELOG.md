@@ -6,6 +6,7 @@
 
 | 日期 | 版本 | 从哪版改 | 改了什么 | 运行机器 | 提交 |
 |---|---|---|---|---|---|
+| 2026-12-06 | `x86/071_vision_27-x86-01` | 上一提交（9116bc2） | 录制口径按 11 组确认调整：① 加各阶段耗时（等帧/帧龄/PnP/跟踪/发令/整帧，`timings_ms`）；② 删重复时间戳（`timestamps.host_receive_ns`、`camera_device_raw`）、每帧 `type/session_id/run_id`、`record.telemetry_written`；③ 检测器写 `input`（use_roi/roi/offset/scale/source）；④ 删常量诊断（网络形状/候选上限/截断数）；⑤ 检测加 `center_xy`、删 `corner_scores`；⑥ PnP 加 `yaw_raw_rad / yaw_world_rad`；⑦ 跟踪补 `state/target_count/target{name,type,jumped,isinit,model_armors}/ekf_P_diag/世界系中心速度`；⑧ 瞄准写 `aimer` 块（弹速/延迟/飞行时间/回退/高速分支/时刻/瞄准点）；⑨ 发令补 `horizon_distance_m` 与发弹判定参数；⑩ `imu` 补 `ypr_rad` | 虚拟机（x86，10 帧回放验证） | 见提交历史 |
 | 2026-12-06 | `x86/071_vision_27-x86-01` | 上一提交（f423c00） | 保留候选按置信度降序重排（与 NMS 后的 detections 同序），新增 `detector.candidates[N].detection_index`；修复双板帧“候选1 ≠ 检测框1”（如帧 62：候选1=0.912 右板、检测框1=0.9706 左板） | 虚拟机（x86，10 帧回放验证） | 见提交历史 |
 | 2026-12-06 | `debug-x86/Auto_debug` | 2026-12-05 版 | 指标改为多板覆盖+连续性（见下）；细网格 7曝光×8增益=56 组、每组 80 帧；补跑完成 56/56 组、112 实验 0 失败。最佳：3.75~5ms × 14~16.9dB（objective 0.12，≥2板帧占比 20%），全网格无任何≥5帧连续多板段 | 虚拟机（x86，CS 相机） | `fcf02f3` |
 | 2026-12-06 | `x86/071_vision_27-x86-01` | 上一提交（21fd229） | 录制前裁剪 `detector.candidates`：**每帧只保留一个候选**——有 `status=kept` 就保留（一帧两块板时多个）；没有成功候选时，只有 `reason=nms_suppressed` 才保留分数最高的那个；其它情况清空候选但 `counts.*` 不动；新增 `detector.candidates_recorded`。`vision.jsonl` 变量数 724 → 146 | 虚拟机（x86，10 帧回放） | 见提交历史 |

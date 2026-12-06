@@ -112,6 +112,8 @@ void Solver::solve(Armor & armor) const
   auto is_balance = (armor.type == ArmorType::big) &&
                     (armor.name == ArmorName::three || armor.name == ArmorName::four ||
                      armor.name == ArmorName::five);
+  // 2026-12-06：先记下 yaw 优化前的 world yaw；平衡不做优化时也有效。
+  armor.yaw_raw = armor.ypr_in_world[0];
   if (is_balance) return;
 
   optimize_yaw(armor);
