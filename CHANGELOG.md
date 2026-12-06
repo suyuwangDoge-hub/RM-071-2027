@@ -6,6 +6,7 @@
 
 | 日期 | 版本 | 从哪版改 | 改了什么 | 运行机器 | 提交 |
 |---|---|---|---|---|---|
+| 2026-12-06 | `x86/071_vision_27-x86-01` | 上一提交（f423c00） | 保留候选按置信度降序重排（与 NMS 后的 detections 同序），新增 `detector.candidates[N].detection_index`；修复双板帧“候选1 ≠ 检测框1”（如帧 62：候选1=0.912 右板、检测框1=0.9706 左板） | 虚拟机（x86，10 帧回放验证） | 见提交历史 |
 | 2026-12-06 | `debug-x86/Auto_debug` | 2026-12-05 版 | 指标改为多板覆盖+连续性（见下）；细网格 7曝光×8增益=56 组、每组 80 帧；补跑完成 56/56 组、112 实验 0 失败。最佳：3.75~5ms × 14~16.9dB（objective 0.12，≥2板帧占比 20%），全网格无任何≥5帧连续多板段 | 虚拟机（x86，CS 相机） | `fcf02f3` |
 | 2026-12-06 | `x86/071_vision_27-x86-01` | 上一提交（21fd229） | 录制前裁剪 `detector.candidates`：**每帧只保留一个候选**——有 `status=kept` 就保留（一帧两块板时多个）；没有成功候选时，只有 `reason=nms_suppressed` 才保留分数最高的那个；其它情况清空候选但 `counts.*` 不动；新增 `detector.candidates_recorded`。`vision.jsonl` 变量数 724 → 146 | 虚拟机（x86，10 帧回放） | 见提交历史 |
 | 2026-12-05 | `x86/071_vision_27-x86-01` | 上一提交（0843570） | ① `mt_auto_aim_debug` 合并跟随/纯识别为**单一路径**：始终 检测 → PnP → EKF，CAN/IMU 可用才接 Aimer/CommandGener 发送，不可用自动降级为“只录制不发”；`recognition_only` 仅表示“不接控制硬件”，`--video` 也能走同一条路径；② 每帧把**每个检测框**的 PnP 结果写进 `vision.jsonl` 的 `pnp` 块（`detections[]` 与 `detection` 别名：`xyz_in_camera_m` / `xyz_in_gimbal_m` / `ypr_in_gimbal_rad` / `reprojected_corners_xy` / `error_px` / `valid`），数据来自 `Solver::solve` 当帧解算（`Armor` 新增 pnp_ok / xyz_in_camera / reprojected_corners / reprojection_error_px）；③ SessionRecorder 接入该单一路径，Session 不再只有纯识别模式才有 | 虚拟机（x86，CS 相机 DA5291286） | `f0cebbb` |

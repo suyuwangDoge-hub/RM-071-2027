@@ -103,11 +103,13 @@ int64_t monotonic_ns(steady_clock::time_point t = steady_clock::now())
   return duration_cast<nanoseconds>(t.time_since_epoch()).count();
 }
 
-// 2026-12-06：每帧只保留一个候选（最终留下来的那个）。
+// 2026-12-06：每帧只保留最终候选，并按“检测框顺序”排列。
 // 1) 有 status=kept 的候选就保留（通常 1 个；一帧两块板时 2 个）；
-// 2) 没有任何成功候选时，只有 reason=nms_suppressed 才保留分数最高的那个，
-//    用来区分“objectness 没过 / 被名字或类型刷掉 / 被 NMS 刷掉”；
-// 3) 其它情况清空 candidates，但 counts.* 不动，漏斗信息仍然完整。
+// 2) NMS 之后 armors/detections 按置信度从高到低排列，而 candidates 是按网络行号排列，
+//    两者顺序不一致会让“候选1”和“检测框1”不是同一块板；这里按分数降序重排，
+//    并写 detection_index，保证 候选i ↔ 检测框i（i 从 0 起）；
+// 3) 没有任何成功候选时，只有 reason=nms_suppressed 才保留分数最高的那个（没有对应检测框）；
+// 4) 其它情况清空 candidates，但 counts.* 不动，漏斗信息仍然完整。
 void trim_candidates(json & diagnostics)
 {
   auto it = diagnostics.find("candidates");
@@ -116,7 +118,13 @@ void trim_candidates(json & diagnostics)
   for (const auto & candidate : *it) {
     if (candidate.value("status", "") == "kept") kept.push_back(candidate);
   }
-  if (kept.empty()) {
+  if (!kept.empty()) {
+    std::stable_sort(
+      kept.begin(), kept.end(), [](const json & a, const json & b) {
+        return a.value("yolo_score", 0.0) > b.value("yolo_score", 0.0);
+      });
+    for (std::size_t i = 0; i < kept.size(); ++i) kept[i]["detection_index"] = i;
+  } else {
     const json * best = nullptr;
     double best_score = -1.0;
     for (const auto & candidate : *it) {
@@ -127,7 +135,11 @@ void trim_candidates(json & diagnostics)
         best = &candidate;
       }
     }
-    if (best) kept.push_back(*best);
+    if (best) {
+      json fallback = *best;
+      fallback["detection_index"] = nullptr;
+      kept.push_back(fallback);
+    }
   }
   diagnostics["candidates"] = kept;
   diagnostics["candidates_recorded"] = kept.size();
