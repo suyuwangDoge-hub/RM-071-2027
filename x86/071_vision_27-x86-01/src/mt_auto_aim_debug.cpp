@@ -112,6 +112,11 @@ int64_t monotonic_ns(steady_clock::time_point t = steady_clock::now())
 // 4) 其它情况清空 candidates，但 counts.* 不动，漏斗信息仍然完整。
 void trim_candidates(json & diagnostics)
 {
+  // 每帧都删常量诊断字段，即使该帧一个候选都没有
+  for (const auto * key : {"network_output_shape", "output_shape", "candidate_limit",
+                           "candidates_truncated"}) {
+    diagnostics.erase(key);
+  }
   auto it = diagnostics.find("candidates");
   if (it == diagnostics.end() || !it->is_array() || it->empty()) return;
   json kept = json::array();
