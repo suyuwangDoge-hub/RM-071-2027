@@ -611,7 +611,8 @@ json run_following(const std::string & config_path, tools::Exiter & exiter,
     // 云台响应情况
     data["gimbal_yaw"] = ypr[0] * 57.3;
     data["gimbal_pitch"] = ypr[1] * 57.3;
-    data["bullet_speed"] = cboard ? cboard->bullet_speed.load() : 0.0;
+    // 没有下位机时弹速为空（0 会被误当成真实弹速）
+    data["bullet_speed"] = cboard ? json(cboard->bullet_speed.load()) : json(nullptr);
 
     tools::draw_text(img, "cyan: detected  green: current model (all plates)  red: future aim", {10, 60}, {255, 255, 255});
 
