@@ -1,5 +1,7 @@
 # Visual recognition only; no actuator transport is constructed in this mode.
 recognition_only: true
+# 候选保存策略：top2 / top10（默认）/ all（只影响记录，不影响 NMS 与检测结果）
+diagnostics_candidates: top10
 recognition_headless: false
 record_root: records/runs
 record_mode: video

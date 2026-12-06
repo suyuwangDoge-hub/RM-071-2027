@@ -103,47 +103,77 @@ int64_t monotonic_ns(steady_clock::time_point t = steady_clock::now())
   return duration_cast<nanoseconds>(t.time_since_epoch()).count();
 }
 
-// 2026-12-06：每帧只保留最终候选，并按“检测框顺序”排列。
-// 1) 有 status=kept 的候选就保留（通常 1 个；一帧两块板时 2 个）；
-// 2) NMS 之后 armors/detections 按置信度从高到低排列，而 candidates 是按网络行号排列，
-//    两者顺序不一致会让“候选1”和“检测框1”不是同一块板；这里按分数降序重排，
-//    并写 detection_index，保证 候选i ↔ 检测框i（i 从 0 起）；
-// 3) 没有任何成功候选时，只有 reason=nms_suppressed 才保留分数最高的那个（没有对应检测框）；
-// 4) 其它情况清空 candidates，但 counts.* 不动，漏斗信息仍然完整。
-void trim_candidates(json & diagnostics)
+// 2026-12-06：候选保存策略（配置 diagnostics_candidates：top2 / top10 / all）。
+// 与“检测框顺序”一致：kept 候选按置信度降序并写 detection_index；
+// 保存集合 = 全部候选按分数降序的前 N 个（N=0 表示全部），且保证所有 kept 都在集合里；
+// 没有成功候选时，只保留被 NMS 刷掉的候选（前 N 个），便于定位“被 NMS 还是其它过滤刷掉”。
+// 每帧写 candidates_total（objectness 通过总数）与 candidates_truncated（未保存数）。
+void trim_candidates(json & diagnostics, int candidate_limit)
 {
   // 每帧都删常量诊断字段，即使该帧一个候选都没有
-  for (const auto * key : {"network_output_shape", "output_shape", "candidate_limit",
-                           "candidates_truncated"}) {
+  for (const auto * key : {"network_output_shape", "output_shape", "candidate_limit"}) {
     diagnostics.erase(key);
   }
+  const int total = diagnostics.contains("counts")
+    ? diagnostics["counts"].value("objectness_pass", 0) : 0;
+  json saved = json::array();
   auto it = diagnostics.find("candidates");
-  if (it == diagnostics.end() || !it->is_array() || it->empty()) return;
-  json kept = json::array();
-  for (const auto & candidate : *it) {
-    if (candidate.value("status", "") == "kept") kept.push_back(candidate);
-  }
-  if (!kept.empty()) {
+  if (it != diagnostics.end() && it->is_array() && !it->empty()) {
+    json all = *it;  // 含 rejected
     std::stable_sort(
-      kept.begin(), kept.end(), [](const json & a, const json & b) {
+      all.begin(), all.end(), [](const json & a, const json & b) {
         return a.value("yolo_score", 0.0) > b.value("yolo_score", 0.0);
       });
-    for (std::size_t i = 0; i < kept.size(); ++i) kept[i]["detection_index"] = i;
-  } else {
-    const json * best = nullptr;
-    double best_score = -1.0;
-    for (const auto & candidate : *it) {
-      if (candidate.value("reason", "") != "nms_suppressed") continue;
-      const double score = candidate.value("yolo_score", 0.0);
-      if (score > best_score) {
-        best_score = score;
-        best = &candidate;
-      }
+    // kept：按分数降序写 detection_index（与 detections 顺序一致）
+    json kept = json::array();
+    for (const auto & candidate : all) {
+      if (candidate.value("status", "") == "kept") kept.push_back(candidate);
     }
-    if (best) {
-      json fallback = *best;
-      fallback["detection_index"] = nullptr;
-      kept.push_back(fallback);
+    for (std::size_t i = 0; i < kept.size(); ++i) kept[i]["detection_index"] = i;
+    if (!kept.empty()) {
+      // 候选集合：前 N 个（按分数），再补齐所有 kept
+      saved = all;
+      if (candidate_limit > 0 && saved.size() > static_cast<std::size_t>(candidate_limit)) {
+        saved.erase(saved.begin() + candidate_limit, saved.end());
+      }
+      for (const auto & candidate : kept) {
+        bool present = false;
+        for (const auto & item : saved) {
+          if (item.value("candidate_index", -1) == candidate.value("candidate_index", -2)) {
+            present = true;
+            break;
+          }
+        }
+        if (!present) saved.push_back(candidate);
+      }
+      // 补进去的 kept 也带上 detection_index
+      for (auto & item : saved) {
+        if (item.value("status", "") != "kept") {
+          item["detection_index"] = nullptr;
+          continue;
+        }
+        for (const auto & candidate : kept) {
+          if (item.value("candidate_index", -1) == candidate.value("candidate_index", -2)) {
+            item["detection_index"] = candidate["detection_index"];
+            break;
+          }
+        }
+      }
+      std::stable_sort(
+        saved.begin(), saved.end(), [](const json & a, const json & b) {
+          return a.value("yolo_score", 0.0) > b.value("yolo_score", 0.0);
+        });
+    } else if (candidate_limit != 0) {
+      // 没有成功候选：保留被 NMS 刷掉的候选（前 N 个）
+      json nms = json::array();
+      for (const auto & candidate : all) {
+        if (candidate.value("reason", "") == "nms_suppressed") nms.push_back(candidate);
+      }
+      if (candidate_limit > 0 && nms.size() > static_cast<std::size_t>(candidate_limit)) {
+        nms.erase(nms.begin() + candidate_limit, nms.end());
+      }
+      for (auto & item : nms) item["detection_index"] = nullptr;
+      saved = nms;
     }
   }
   // 精简候选：只留 detection_index / candidate_index / 分数 / 角点 / 框 / 状态 / 原因
@@ -151,7 +181,7 @@ void trim_candidates(json & diagnostics)
     "candidate_index", "detection_index", "yolo_score", "corners_raw", "corners_refined",
     "bbox_xywh", "status", "reason"};
   json slim = json::array();
-  for (const auto & candidate : kept) {
+  for (const auto & candidate : saved) {
     json item = json::object();
     for (const auto * key : kCandidateKeys) {
       if (candidate.contains(key)) item[key] = candidate.at(key);
@@ -160,16 +190,13 @@ void trim_candidates(json & diagnostics)
   }
   diagnostics["candidates"] = slim;
   diagnostics["candidates_recorded"] = slim.size();
-  // 删掉每帧都一样的常量诊断字段（2026-12-06 确认）
-  for (const auto * key : {"network_output_shape", "output_shape", "candidate_limit",
-                           "candidates_truncated"}) {
-    diagnostics.erase(key);
-  }
+  diagnostics["candidates_total"] = total;
+  diagnostics["candidates_truncated"] = std::max(0, total - static_cast<int>(slim.size()));
 }
 
 json run_following(const std::string &, tools::Exiter &, tools::Recorder &,
                    tools::SessionRecorder &, const std::string &, steady_clock::time_point, int,
-                   const std::string &, bool, bool);
+                   const std::string &, bool, bool, int);
 
 int recognition_run(const std::string & config_path, cv::CommandLineParser & cli,
                     int argc, char ** argv, tools::Exiter & exiter)
@@ -179,6 +206,10 @@ int recognition_run(const std::string & config_path, cv::CommandLineParser & cli
   // 录制内容（检测 + PnP + 跟踪）在所有情况下都写入 Session。
   const bool control_allowed =
     !cli.get<bool>("recognition-only") && !yaml["recognition_only"].as<bool>(false);
+  // 候选保存策略：top2 / top10（默认）/ all；只影响体测记录，不影响 NMS 与检测结果。
+  const std::string candidate_mode = yaml["diagnostics_candidates"].as<std::string>("top10");
+  const int candidate_limit = candidate_mode == "all" ? 0
+    : (candidate_mode == "top2" ? 2 : 10);
   auto uuid = read_text("/proc/sys/kernel/random/uuid");
   uuid.erase(std::remove(uuid.begin(), uuid.end(), '\n'), uuid.end());
   const auto run_id = fmt::format("{}_{}", duration_cast<milliseconds>(
@@ -297,7 +328,9 @@ int recognition_run(const std::string & config_path, cv::CommandLineParser & cli
   std::string failure;
   try {
     extra.update(run_following(frozen_config.string(), exiter, recorder, session_recorder, run_id,
-                               run_start, max_frames, video_path, control_allowed, headless));
+                               run_start, max_frames, video_path, control_allowed, headless,
+                               candidate_limit));
+  extra["candidate_mode"] = candidate_mode;
   } catch (const std::exception & e) {
     finish_state = "exception";
     failure = e.what();
@@ -356,7 +389,8 @@ namespace
 json run_following(const std::string & config_path, tools::Exiter & exiter,
                    tools::Recorder & recorder, tools::SessionRecorder & session_recorder,
                    const std::string & run_id, steady_clock::time_point run_start, int max_frames,
-                   const std::string & video_path, bool control_allowed, bool headless)
+                   const std::string & video_path, bool control_allowed, bool headless,
+                   int candidate_limit)
 {
   tools::Plotter plotter("127.0.0.1", 9870, "influx", "vision");
 
@@ -624,7 +658,7 @@ json run_following(const std::string & config_path, tools::Exiter & exiter,
     // 2026-12-06：每帧只保留一个候选（最终留下来的那个）。没有成功候选时，
     // 只有“被 NMS 刷掉”才保留分数最高的那个，用来区分是 NMS 还是其它过滤把框刷掉的。
     json diagnostics = captured.detector_diagnostics;
-    trim_candidates(diagnostics);
+    trim_candidates(diagnostics, candidate_limit);
 
     json logged = {{"frame_id",captured.frame_id},
       {"time_s",duration<double>(t-run_start).count()},
