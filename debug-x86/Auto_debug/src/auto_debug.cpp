@@ -908,16 +908,18 @@ int main(int argc, char ** argv)
     log.info("capture " + job.id + " exposure_us=" + std::to_string(job.exposure_us) +
              " gain_db=" + std::to_string(job.gain_db) +
              " fps=" + std::to_string(job.fps));
-    if (!camera.set_frame_rate(job.fps)) {
-      fail(job.id + ": fps set/readback failed");
-      continue;
-    }
+    // 先曝光后帧率：相机初始曝光可能很长（例如 30ms 上限只有 33fps），
+    // 先设帧率会被拒；把曝光/增益设好后再设帧率才能达到高帧率。
     if (!camera.set_exposure_us(job.exposure_us)) {
       fail(job.id + ": exposure set/readback failed");
       continue;
     }
     if (!camera.set_gain_db(job.gain_db)) {
       fail(job.id + ": gain set/readback failed");
+      continue;
+    }
+    if (!camera.set_frame_rate(job.fps)) {
+      fail(job.id + ": fps set/readback failed");
       continue;
     }
     auto actual = camera.settings();
