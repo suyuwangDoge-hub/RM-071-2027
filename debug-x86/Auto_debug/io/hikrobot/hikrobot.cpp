@@ -8,6 +8,17 @@
 
 using namespace std::chrono_literals;
 
+namespace
+{
+// read_settings() 在相机读不到参数时会把字段留成 null；nlohmann 的 value() 遇到
+// null 会抛 type_error，这里统一做安全取值（相机掉线时返回 fallback 而不是崩溃）。
+double json_double(const nlohmann::json & value, const std::string & key, double fallback)
+{
+  if (!value.contains(key) || !value[key].is_number()) return fallback;
+  return value[key].get<double>();
+}
+}  // namespace
+
 namespace io
 {
 HikRobot::HikRobot(double exposure_ms, double gain, const std::string & vid_pid)
@@ -169,7 +180,7 @@ bool HikRobot::set_exposure_us(double exposure_us)
   }
   set_float_value("ExposureTime", exposure_us);
   read_settings();
-  const auto actual = settings().value("exposure_us", -1.0);
+  const auto actual = json_double(settings(), "exposure_us", -1.0);
   return std::abs(actual - exposure_us) <= std::max(1.0, exposure_us * 0.02);
 }
 
@@ -182,7 +193,7 @@ bool HikRobot::set_gain_db(double gain_db)
   }
   set_float_value("Gain", gain_db);
   read_settings();
-  const auto actual = settings().value("gain", -1.0);
+  const auto actual = json_double(settings(), "gain", -1.0);
   return std::abs(actual - gain_db) <= std::max(0.1, std::abs(gain_db) * 0.02);
 }
 
@@ -192,7 +203,7 @@ bool HikRobot::set_frame_rate(double fps)
   MV_CC_SetBoolValue(handle_, "AcquisitionFrameRateEnable", true);
   MV_CC_SetFrameRate(handle_, static_cast<float>(fps));
   read_settings();
-  const auto actual = settings().value("resulting_fps", -1.0);
+  const auto actual = json_double(settings(), "resulting_fps", -1.0);
   return std::abs(actual - fps) <= std::max(0.5, fps * 0.05);
 }
 
@@ -200,8 +211,8 @@ bool HikRobot::lock_white_balance()
 {
   set_enum_value("BalanceWhiteAuto", MV_BALANCEWHITE_AUTO_OFF);
   read_settings();
-  const auto mode = settings().value("white_balance_auto_mode", -1);
-  return mode == static_cast<int>(MV_BALANCEWHITE_AUTO_OFF);
+  const auto mode = json_double(settings(), "white_balance_auto_mode", -1.0);
+  return mode == static_cast<double>(MV_BALANCEWHITE_AUTO_OFF);
 }
 
 

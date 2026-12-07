@@ -1,0 +1,38 @@
+# 2027-12 FPS 维度 + 主网格联合扫描（fps 与曝光/增益一起扫）。
+# 固定：score 0.2 / nms 0.3 / trad false / roi false / 80 帧每组。
+# 网格：3 曝光 x 3 增益 x 4 fps = 36 组采集；min_conf 0.8/0.85 各跑一遍 = 72 个实验。
+camera_config: configs/camera_test.yaml
+yolo_config: configs/auto_yolo.yaml
+
+exposure_us: [3750, 5000, 7500]
+gain_db: [8, 12, 16.9]
+fps: [60, 30, 20, 15]
+
+enemy_color: "red"
+
+settle_frames: 10
+capture_frames: 80
+frame_step: 1
+
+score_threshold: [0.2]
+nms_threshold: [0.3]
+
+pnp_enabled: true
+pnp_calibration: configs/calibration.yaml
+pnp_max_error_px: 5.0
+
+min_confidence: [0.8, 0.85]
+min_confidence_fine: []
+
+use_traditional: [false]
+use_roi: [false]
+
+fine_levels: 0
+
+max_captures: 0
+max_experiments: 0
+
+save_lossless: false
+
+output_dir: auto_runs
+resume: false

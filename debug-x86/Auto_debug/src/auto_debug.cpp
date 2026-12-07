@@ -580,6 +580,7 @@ struct CaptureJob
   std::string id;
   double exposure_us = 0;
   double gain_db = 0;
+  double fps = 30;
 };
 
 struct CaptureRecord
@@ -739,10 +740,15 @@ int main(int argc, char ** argv)
 
   const auto initial_settings = camera.settings();
   const bool wb_locked = camera.lock_white_balance();
-  const double fps = yaml["fps"] ? yaml["fps"].as<double>() : 30.0;
+  // fps 可以作为扫描维度（列表）或单值；每个采集作业单独设置帧率。
+  std::vector<double> fps_values = yaml_numbers(yaml["fps"]);
+  if (fps_values.empty()) {
+    fps_values.push_back(yaml["fps"] ? yaml["fps"].as<double>() : 30.0);
+  }
+  const double fps = fps_values.front();
   const bool fps_ok = camera.set_frame_rate(fps);
   log.info(std::string("frame rate request ") + std::to_string(fps) + " applied=" +
-           (fps_ok ? "true" : "false"));
+           (fps_ok ? "true" : "false") + " fps_values=" + std::to_string(fps_values.size()));
   const auto exposure_range = camera.float_range("ExposureTime");
   const auto gain_range = camera.float_range("Gain");
   log.info("camera initial: " + initial_settings.dump());
@@ -779,9 +785,12 @@ int main(int argc, char ** argv)
 
   std::vector<CaptureJob> captures;
   int capture_index = 0;
-  for (double exposure : exposures) {
-    for (double gain : gains) {
-      captures.push_back({"capture_" + std::to_string(++capture_index), exposure, gain});
+  for (double job_fps : fps_values) {
+    for (double exposure : exposures) {
+      for (double gain : gains) {
+        captures.push_back(
+          {"capture_" + std::to_string(++capture_index), exposure, gain, job_fps});
+      }
     }
   }
 
@@ -865,7 +874,7 @@ int main(int argc, char ** argv)
     {"initial_settings", initial_settings},
     {"ranges", {{"exposure_us", exposure_range}, {"gain_db", gain_range}}},
     {"white_balance_locked", wb_locked},
-    {"requested_fps", fps},
+    {"requested_fps", fps_values},
     {"frame_rate_applied", fps_ok},
     {"width", initial_settings.contains("width") ? initial_settings["width"] : json(nullptr)},
     {"height", initial_settings.contains("height") ? initial_settings["height"] : json(nullptr)}};
@@ -887,7 +896,9 @@ int main(int argc, char ** argv)
                         std::abs(json_number(capture_records[job.id], "exposure_us") -
                                  job.exposure_us) <= std::max(1.0, job.exposure_us * 0.02) &&
                         std::abs(json_number(capture_records[job.id], "gain_db") -
-                                 job.gain_db) <= std::max(0.1, std::abs(job.gain_db) * 0.02);
+                                 job.gain_db) <= std::max(0.1, std::abs(job.gain_db) * 0.02) &&
+                        std::abs(json_number(capture_records[job.id], "requested_fps") -
+                                 job.fps) <= 0.01;
     if (cached) {
       log.info("capture cached: " + job.id);
       capture_rows.push_back(capture_records[job.id]);
@@ -895,7 +906,12 @@ int main(int argc, char ** argv)
     }
 
     log.info("capture " + job.id + " exposure_us=" + std::to_string(job.exposure_us) +
-             " gain_db=" + std::to_string(job.gain_db));
+             " gain_db=" + std::to_string(job.gain_db) +
+             " fps=" + std::to_string(job.fps));
+    if (!camera.set_frame_rate(job.fps)) {
+      fail(job.id + ": fps set/readback failed");
+      continue;
+    }
     if (!camera.set_exposure_us(job.exposure_us)) {
       fail(job.id + ": exposure set/readback failed");
       continue;
@@ -1010,13 +1026,13 @@ int main(int argc, char ** argv)
       frame_stats.size() > 1
         ? frame_stats.back()["time_s"].get<double>() - frame_stats.front()["time_s"].get<double>()
         : 0.0;
-    const double actual_fps = duration > 0 ? (frame_stats.size() - 1) / duration : fps;
+    const double actual_fps = duration > 0 ? (frame_stats.size() - 1) / duration : job.fps;
     // Encode the AVI after acquisition from the JPEG sequence: per-frame MJPG encoding
     // on the capture thread was the bottleneck (queue capacity is 1, so it throttled the
     // camera to ~1.2 fps).  JPEG-only acquisition keeps the camera at its native rate.
     cv::VideoWriter writer((package / video_rel).string(),
                            cv::VideoWriter::fourcc('M', 'J', 'P', 'G'),
-                           actual_fps > 1.0 ? actual_fps : fps, first.size());
+                           actual_fps > 1.0 ? actual_fps : job.fps, first.size());
     if (!writer.isOpened()) {
       fail(job.id + ": cannot encode video after acquisition");
       continue;
@@ -1096,7 +1112,7 @@ int main(int argc, char ** argv)
       {"video_encode_fps", video_encode_fps},
       {"video_encode_ms", video_encode_ms},
       {"dropped_frames", dropped_frames},
-      {"requested_fps", fps},
+      {"requested_fps", job.fps},
       {"frames", captured},
       {"mean_brightness", mean_brightness},
       {"overexposure_ratio", mean_over},
@@ -1228,6 +1244,7 @@ int main(int argc, char ** argv)
         {"video_fps", capture.value("video_fps", capture["actual_fps"])},
         {"video_encode_fps", capture.value("video_encode_fps", 0.0)},
         {"video_encode_ms", capture.value("video_encode_ms", 0.0)},
+        {"requested_fps", capture.value("requested_fps", 0.0)},
         {"dropped_frames", capture.value("dropped_frames", 0LL)},
         {"yolo_model", model_path},
         {"score_threshold", combo.score},
@@ -1586,8 +1603,9 @@ int main(int argc, char ** argv)
             {"capture_id", "video_path", "camera_serial", "capture_started_at",
              "capture_ended_at", "exposure_us", "gain_db", "gamma", "white_balance_mode", "width",
              "height", "actual_fps", "capture_fps", "delivered_fps", "video_fps",
-             "video_encode_fps", "video_encode_ms", "dropped_frames", "frames", "mean_brightness",
-             "overexposure_ratio", "sharpness_laplacian", "sharpness_tenengrad"},
+             "video_encode_fps", "video_encode_ms", "requested_fps", "dropped_frames", "frames",
+             "mean_brightness", "overexposure_ratio", "sharpness_laplacian",
+             "sharpness_tenengrad"},
             capture_output);
   write_csv(package / "tables" / "recognition_parameters.csv",
             {"recognition_id", "score_threshold", "nms_threshold", "min_confidence",
@@ -1609,7 +1627,7 @@ int main(int argc, char ** argv)
     "experiment_id", "capture_id", "capture_started_at", "video_path", "camera_serial",
     "exposure_us", "gain_db", "gamma", "white_balance_mode", "width", "height", "actual_fps",
     "capture_fps", "delivered_fps", "video_fps", "video_encode_fps", "video_encode_ms",
-    "dropped_frames", "yolo_model",
+    "requested_fps", "dropped_frames", "yolo_model",
     "score_threshold", "nms_threshold", "min_confidence", "use_traditional", "use_roi",
     "roi", "mean_brightness",
     "overexposure_ratio", "sharpness_laplacian", "sharpness_tenengrad",
