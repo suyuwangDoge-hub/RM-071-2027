@@ -6,7 +6,6 @@
 
 | 日期 | 版本 | 从哪版改 | 改了什么 | 运行机器 | 提交 |
 |---|---|---|---|---|---|
-| 2026-12-07 | `x86/071_vision_27-x86-01` | 上一提交（4362539） | 识别记录精简：去掉所有角点（detections/corners_xy、pnp/reprojected_corners_xy、model_armors/corners_xy）与识别候选（candidates 及统计），只保留筛选完的最终装甲板下游数值（名称/类型/置信度/中心/框、PnP xyz/ypr、EKF 状态与模型板位姿）；只影响记录，不改 NMS/检测/PnP/EKF | 尚未在 VM 编译验证（VM 不可达） | 见提交历史 |
 | 2026-12-06 | `x86/071_vision_27-x86-01` | 上一提交（e208401） | 候选保存策略可配置（`diagnostics_candidates`：top2/top10/all，默认 top10）：按置信度保存 TopN 并保证 kept 全在集合内；每帧写 `candidates_total`/`candidates_truncated`；无成功候选时保留前 N 个 NMS 候选。只影响记录，不改 NMS/检测。VM 10 帧回放验证：帧 2 total=18 recorded=10 truncated=8 | 虚拟机（x86） | 见提交历史 |
 | 2026-12-06 | `x86/071_vision_27-x86-01` | 上一提交（4b05cff） | 常量诊断字段（网络形状/候选上限/截断数）改为每帧无条件删除（此前“该帧无候选”时会漏删）；相机实拍 133 s（2290 帧）验证：变量 328 条、check_rc=0、全部 PnP 有效 | 虚拟机（x86，CS 相机 DA5291286 实拍） | 见提交历史 |
 | 2026-12-06 | `x86/071_vision_27-x86-01` | 上一提交（9116bc2） | 录制口径按 11 组确认调整：① 加各阶段耗时（等帧/帧龄/PnP/跟踪/发令/整帧，`timings_ms`）；② 删重复时间戳（`timestamps.host_receive_ns`、`camera_device_raw`）、每帧 `type/session_id/run_id`、`record.telemetry_written`；③ 检测器写 `input`（use_roi/roi/offset/scale/source）；④ 删常量诊断（网络形状/候选上限/截断数）；⑤ 检测加 `center_xy`、删 `corner_scores`；⑥ PnP 加 `yaw_raw_rad / yaw_world_rad`；⑦ 跟踪补 `state/target_count/target{name,type,jumped,isinit,model_armors}/ekf_P_diag/世界系中心速度`；⑧ 瞄准写 `aimer` 块（弹速/延迟/飞行时间/回退/高速分支/时刻/瞄准点）；⑨ 发令补 `horizon_distance_m` 与发弹判定参数；⑩ `imu` 补 `ypr_rad` | 虚拟机（x86，10 帧回放验证） | 见提交历史 |

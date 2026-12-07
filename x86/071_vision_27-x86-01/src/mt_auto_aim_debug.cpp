@@ -103,22 +103,100 @@ int64_t monotonic_ns(steady_clock::time_point t = steady_clock::now())
   return duration_cast<nanoseconds>(t.time_since_epoch()).count();
 }
 
-// 2026-12-07：识别部分只留“筛选完的最终装甲板”的下游数值。
-// 去掉候选（candidates 及其统计）与所有角点（detections/corners_xy、pnp/reprojected_corners_xy、
-// model_armors/corners_xy）；只保留阈值、漏斗计数、检测框/中心/置信度、PnP xyz/ypr、
-// EKF 状态与模型板位姿。只影响记录，不改 NMS/检测/PnP/EKF。
-void strip_diagnostics(json & diagnostics)
+// 2026-12-06：候选保存策略（配置 diagnostics_candidates：top2 / top10 / all）。
+// 与“检测框顺序”一致：kept 候选按置信度降序并写 detection_index；
+// 保存集合 = 全部候选按分数降序的前 N 个（N=0 表示全部），且保证所有 kept 都在集合里；
+// 没有成功候选时，只保留被 NMS 刷掉的候选（前 N 个），便于定位“被 NMS 还是其它过滤刷掉”。
+// 每帧写 candidates_total（objectness 通过总数）与 candidates_truncated（未保存数）。
+void trim_candidates(json & diagnostics, int candidate_limit)
 {
-  for (const auto * key : {"network_output_shape", "output_shape", "candidate_limit",
-                           "candidates", "candidates_recorded", "candidates_total",
-                           "candidates_truncated"}) {
+  // 每帧都删常量诊断字段，即使该帧一个候选都没有
+  for (const auto * key : {"network_output_shape", "output_shape", "candidate_limit"}) {
     diagnostics.erase(key);
   }
+  const int total = diagnostics.contains("counts")
+    ? diagnostics["counts"].value("objectness_pass", 0) : 0;
+  json saved = json::array();
+  auto it = diagnostics.find("candidates");
+  if (it != diagnostics.end() && it->is_array() && !it->empty()) {
+    json all = *it;  // 含 rejected
+    std::stable_sort(
+      all.begin(), all.end(), [](const json & a, const json & b) {
+        return a.value("yolo_score", 0.0) > b.value("yolo_score", 0.0);
+      });
+    // kept：按分数降序写 detection_index（与 detections 顺序一致）
+    json kept = json::array();
+    for (const auto & candidate : all) {
+      if (candidate.value("status", "") == "kept") kept.push_back(candidate);
+    }
+    for (std::size_t i = 0; i < kept.size(); ++i) kept[i]["detection_index"] = i;
+    if (!kept.empty()) {
+      // 候选集合：前 N 个（按分数），再补齐所有 kept
+      saved = all;
+      if (candidate_limit > 0 && saved.size() > static_cast<std::size_t>(candidate_limit)) {
+        saved.erase(saved.begin() + candidate_limit, saved.end());
+      }
+      for (const auto & candidate : kept) {
+        bool present = false;
+        for (const auto & item : saved) {
+          if (item.value("candidate_index", -1) == candidate.value("candidate_index", -2)) {
+            present = true;
+            break;
+          }
+        }
+        if (!present) saved.push_back(candidate);
+      }
+      // 补进去的 kept 也带上 detection_index
+      for (auto & item : saved) {
+        if (item.value("status", "") != "kept") {
+          item["detection_index"] = nullptr;
+          continue;
+        }
+        for (const auto & candidate : kept) {
+          if (item.value("candidate_index", -1) == candidate.value("candidate_index", -2)) {
+            item["detection_index"] = candidate["detection_index"];
+            break;
+          }
+        }
+      }
+      std::stable_sort(
+        saved.begin(), saved.end(), [](const json & a, const json & b) {
+          return a.value("yolo_score", 0.0) > b.value("yolo_score", 0.0);
+        });
+    } else if (candidate_limit != 0) {
+      // 没有成功候选：保留被 NMS 刷掉的候选（前 N 个）
+      json nms = json::array();
+      for (const auto & candidate : all) {
+        if (candidate.value("reason", "") == "nms_suppressed") nms.push_back(candidate);
+      }
+      if (candidate_limit > 0 && nms.size() > static_cast<std::size_t>(candidate_limit)) {
+        nms.erase(nms.begin() + candidate_limit, nms.end());
+      }
+      for (auto & item : nms) item["detection_index"] = nullptr;
+      saved = nms;
+    }
+  }
+  // 精简候选：只留 detection_index / candidate_index / 分数 / 角点 / 框 / 状态 / 原因
+  static const std::array<const char *, 8> kCandidateKeys = {
+    "candidate_index", "detection_index", "yolo_score", "corners_raw", "corners_refined",
+    "bbox_xywh", "status", "reason"};
+  json slim = json::array();
+  for (const auto & candidate : saved) {
+    json item = json::object();
+    for (const auto * key : kCandidateKeys) {
+      if (candidate.contains(key)) item[key] = candidate.at(key);
+    }
+    slim.push_back(item);
+  }
+  diagnostics["candidates"] = slim;
+  diagnostics["candidates_recorded"] = slim.size();
+  diagnostics["candidates_total"] = total;
+  diagnostics["candidates_truncated"] = std::max(0, total - static_cast<int>(slim.size()));
 }
 
 json run_following(const std::string &, tools::Exiter &, tools::Recorder &,
                    tools::SessionRecorder &, const std::string &, steady_clock::time_point, int,
-                   const std::string &, bool, bool);
+                   const std::string &, bool, bool, int);
 
 int recognition_run(const std::string & config_path, cv::CommandLineParser & cli,
                     int argc, char ** argv, tools::Exiter & exiter)
@@ -128,6 +206,10 @@ int recognition_run(const std::string & config_path, cv::CommandLineParser & cli
   // 录制内容（检测 + PnP + 跟踪）在所有情况下都写入 Session。
   const bool control_allowed =
     !cli.get<bool>("recognition-only") && !yaml["recognition_only"].as<bool>(false);
+  // 候选保存策略：top2 / top10（默认）/ all；只影响体测记录，不影响 NMS 与检测结果。
+  const std::string candidate_mode = yaml["diagnostics_candidates"].as<std::string>("top10");
+  const int candidate_limit = candidate_mode == "all" ? 0
+    : (candidate_mode == "top2" ? 2 : 10);
   auto uuid = read_text("/proc/sys/kernel/random/uuid");
   uuid.erase(std::remove(uuid.begin(), uuid.end(), '\n'), uuid.end());
   const auto run_id = fmt::format("{}_{}", duration_cast<milliseconds>(
@@ -246,7 +328,9 @@ int recognition_run(const std::string & config_path, cv::CommandLineParser & cli
   std::string failure;
   try {
     extra.update(run_following(frozen_config.string(), exiter, recorder, session_recorder, run_id,
-                               run_start, max_frames, video_path, control_allowed, headless));
+                               run_start, max_frames, video_path, control_allowed, headless,
+                               candidate_limit));
+  extra["candidate_mode"] = candidate_mode;
   } catch (const std::exception & e) {
     finish_state = "exception";
     failure = e.what();
@@ -305,7 +389,8 @@ namespace
 json run_following(const std::string & config_path, tools::Exiter & exiter,
                    tools::Recorder & recorder, tools::SessionRecorder & session_recorder,
                    const std::string & run_id, steady_clock::time_point run_start, int max_frames,
-                   const std::string & video_path, bool control_allowed, bool headless)
+                   const std::string & video_path, bool control_allowed, bool headless,
+                   int candidate_limit)
 {
   tools::Plotter plotter("127.0.0.1", 9870, "influx", "vision");
 
@@ -416,6 +501,8 @@ json run_following(const std::string & config_path, tools::Exiter & exiter,
     const auto t_solve_start = std::chrono::steady_clock::now();
     for (auto & armor : armors) {
       solver.solve(armor);
+      json corners = json::array();
+      for (const auto & point : armor.reprojected_corners) corners.push_back({point.x, point.y});
       const auto index = static_cast<int>(pnp_detections.size());
       pnp_detections.push_back({
         {"index", index},
@@ -427,7 +514,8 @@ json run_following(const std::string & config_path, tools::Exiter & exiter,
         {"xyz_in_gimbal_m", {armor.xyz_in_gimbal[0], armor.xyz_in_gimbal[1], armor.xyz_in_gimbal[2]}},
         {"ypr_in_gimbal_rad", {armor.ypr_in_gimbal[0], armor.ypr_in_gimbal[1], armor.ypr_in_gimbal[2]}},
         {"yaw_raw_rad", armor.yaw_raw},
-        {"yaw_world_rad", armor.ypr_in_world[0]}});
+        {"yaw_world_rad", armor.ypr_in_world[0]},
+        {"reprojected_corners_xy", corners}});
     }
     const auto t_solve_end = std::chrono::steady_clock::now();
     json pnp = {{"source", "recorder"},
@@ -533,8 +621,13 @@ json run_following(const std::string & config_path, tools::Exiter & exiter,
       json model_armors = json::array();
       for (std::size_t i = 0; i < armor_xyza_list.size(); ++i) {
         const auto & xyza = armor_xyza_list[i];
+        auto image_points =
+          solver.reproject_armor(xyza.head(3), xyza[3], target.armor_type, target.name);
+        json model_corners = json::array();
+        for (const auto & point : image_points) model_corners.push_back({point.x, point.y});
         model_armors.push_back({{"model_armor_id", static_cast<int>(i)},
-          {"xyza_in_world", {xyza[0], xyza[1], xyza[2], xyza[3]}}});
+          {"xyza_in_world", {xyza[0], xyza[1], xyza[2], xyza[3]}},
+          {"corners_xy", model_corners}});
       }
       json p_diag = json::array();
       for (int i = 0; i < target.ekf().P.rows(); ++i) p_diag.push_back(target.ekf().P(i, i));
@@ -565,7 +658,7 @@ json run_following(const std::string & config_path, tools::Exiter & exiter,
     // 2026-12-06：每帧只保留一个候选（最终留下来的那个）。没有成功候选时，
     // 只有“被 NMS 刷掉”才保留分数最高的那个，用来区分是 NMS 还是其它过滤把框刷掉的。
     json diagnostics = captured.detector_diagnostics;
-    strip_diagnostics(diagnostics);
+    trim_candidates(diagnostics, candidate_limit);
 
     json logged = {{"frame_id",captured.frame_id},
       {"time_s",duration<double>(t-run_start).count()},
@@ -611,10 +704,12 @@ json run_following(const std::string & config_path, tools::Exiter & exiter,
       logged["aimer"] = nullptr;
     }
     for (const auto & armor : detected_armors) {
+      json corners=json::array();
+      for (auto point : armor.points) corners.push_back({point.x,point.y});
       const auto box=cv::boundingRect(armor.points);
       logged["detections"].push_back({{"name",auto_aim::ARMOR_NAMES.at(armor.name)},
         {"color",auto_aim::COLORS.at(armor.color)},{"type",auto_aim::ARMOR_TYPES.at(armor.type)},
-        {"yolo_score",armor.confidence},
+        {"yolo_score",armor.confidence},{"corners_xy",corners},
         {"center_xy",{armor.center.x,armor.center.y}},
         {"bbox_xywh",{box.x,box.y,box.width,box.height}}});
     }
