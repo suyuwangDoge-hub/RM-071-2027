@@ -9,7 +9,9 @@ RM-071-2027/
 ├── x86/                         # x86 主线（x86 小电脑）
 │   ├── sp_vision_25-main-3/     # 舵轮 rm-071（最早实机版）+ 与开源差异.md
 │   ├── sp_25-main-3-03/         # I / i-aimbot（上一版）+ 与开源差异.md
-│   └── 071_vision_27-x86-01/    # 当前版：4 块小板几何 + 干净 standard + 全量记录 + 工作台包 + 版本说明.md
+│   ├── 071_vision_27-x86-01/    # 原主线：4 块小板几何 + standard 全量记录 + 工作台包
+│   ├── 071_vision_27-x86-c1/    # PHASE1 实验：最新帧 + 1 个 OpenVINO 请求
+│   └── 071_vision_27-x86-c2/    # PHASE1 实验：最新帧 + 最多 2 个 OpenVINO 请求
 ├── arm/                         # ARM 线（AX650 小电脑）
 │   └── sp_25-main-3-02/         # 上科大 AX650（aarch64）+ 与开源差异.md
 ├── debug-x86/                   # 调试线（虚拟机，x86）
@@ -19,17 +21,21 @@ RM-071-2027/
 └── 版本差异详解.md               # 主线各版逐文件差异
 ```
 - 每个版本目录内附《与开源 sp_vision_25 的差异.md》，写明该版相对开源新增/修改了哪些文件、改了什么、有什么用；《版本说明.md》写明从哪版改的。
-- 主线各版之间的逐文件差异见《版本差异详解.md》。
+- 主线各版之间的逐文件差异见《版本差异详解.md》。C1/C2 两目录的业务源码相同，`run_phase1.sh` 分别指定 `--infer-requests=1/2`；实验入口均固定纯识别，不发送控制或射击指令。
 - **脉络规范**：以后每次代码改动都上传本仓库，并在 [CHANGELOG.md](CHANGELOG.md) 登记（日期/从哪版改/改了什么/跑在哪台/提交号）。
 
 ## 构建
 
-Linux x86_64 / aarch64，依赖：C++17、OpenCV、OpenVINO CPU Runtime、Eigen、fmt、spdlog、yaml-cpp、nlohmann_json、Ceres、libusb。
+Linux x86_64 / aarch64，依赖：C++17、OpenCV、OpenVINO CPU Runtime、Eigen、fmt、spdlog、yaml-cpp、nlohmann_json、Ceres、libusb。CMake 应从具体版本目录运行，例如 C1：
 
 ```bash
-cmake -S . -B build-native
-cmake --build build-native --target mt_auto_aim_debug -j2
+cd x86/071_vision_27-x86-c1
+cmake -S . -B build
+cmake --build build --target mt_auto_aim_debug recognition_async_test -j2
+bash run_phase1.sh
 ```
 
-注意：主线三版 CMakeLists 硬编码 `OpenVINO_DIR=/opt/intel/openvino_2024.6.0/runtime/cmake/`，若目标机 OpenVINO 装在别处（如 `/usr/lib/cmake/openvino2026.2.0`），需改这一行；debug-x86 的 Auto_debug 已用 `if(NOT OpenVINO_DIR)` 兜底。
+运行 C2 时进入 `x86/071_vision_27-x86-c2`，执行同名构建与启动命令。两版均为识别实验；NUC 上 C2 的 9 轮测试触及 CPU 110°C 热上限，持续部署还需散热与长时间验证。
+
+注意：x86 主线与 C1/C2 目录的 CMakeLists 硬编码 `OpenVINO_DIR=/opt/intel/openvino_2024.6.0/runtime/cmake/`；若目标机安装路径不同，需按实际环境配置。debug-x86 的 Auto_debug 已用 `if(NOT OpenVINO_DIR)` 兜底。
 

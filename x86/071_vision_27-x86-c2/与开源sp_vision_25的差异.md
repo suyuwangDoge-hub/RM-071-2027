@@ -1,10 +1,16 @@
-# 071_vision_27-x86-01 与开源 sp_vision_25 的差异
+# 071_vision_27-x86-c2 与开源 sp_vision_25 的差异
 
 > 基线：同济 SuperPower 开源仓库 [TongjiSuperPower/sp_vision_25](https://github.com/TongjiSuperPower/sp_vision_25)（main 分支）。
-> 本版血缘：开源 sp_vision_25 → sp_vision_25-main-3（舵轮）→ sp_25-main-3-02（上科大）→ sp_25-main-3-03（I）→ 本版（x86）。
-> 统计口径：业务源码/配置/主 CMake（排除 SDK 头/库、第三方算法库、构建产物、日志、录像），归一化换行后 SHA-256。
+> 本版血缘：开源 sp_vision_25 → sp_vision_25-main-3（舵轮）→ sp_25-main-3-02（上科大）→ sp_25-main-3-03（I）→ 071_vision_27-x86-01 → 本版（NUC i 实验）。
+> 下方 113/15/53 的“相对开源”统计继承自 `071_vision_27-x86-01` 的历史文档，尚未对 C2 重新计算；不能视为本目录当前总数。
 
-## 差异总览（相对开源）
+## PHASE1 增量（相对 071_vision_27-x86-01）
+
+业务源码改动 17 个文件：`io/camera.*`、`io/hikrobot/hikrobot.*`、`tools/thread_safe_queue.hpp` 实现容量 1 丢旧帧和采集/队列时间计数；`tasks/auto_aim/multithread/mt_detector.*` 与 `tasks/auto_aim/yolo.*` 实现最新 pending、独占请求、异步输入所有权和完成顺序；`src/mt_auto_aim_debug.cpp`、`tools/exiter.*`、`tools/recorder.cpp`、`tools/session_recorder.cpp` 补齐时间戳、停止清理和 Session 记录；`tasks/auto_aim/tracker.*` 增加可关闭 100ms 强制 lost 的实验开关；`tests/recognition_async_test.cpp` 覆盖替换、异常及停止竞争。
+
+`run_phase1.sh` 固定纯识别、无头、关闭 dt 强制重置和 `--infer-requests=2`。C1/C2 业务源码相同；模型、YOLO 阈值、PnP 和 EKF 数学参数未改。具体命令与验收边界见 [PHASE1_EXPERIMENT.md](PHASE1_EXPERIMENT.md)。
+
+## 历史差异总览（071_vision_27-x86-01 相对开源）
 
 | 统计 | 数量 |
 |---|---|

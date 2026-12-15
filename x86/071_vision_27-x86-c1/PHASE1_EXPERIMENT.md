@@ -14,4 +14,4 @@ The camera queue holds one frame and drops the oldest on overflow. The detector 
 
 In nine paired NUC sessions, C1 used less CPU and ran cooler than C2. This is a recognition-only experiment. Continuous operation and closed-loop aiming still need separate validation before deployment.
 
-Offline checks: `./build/recognition_async_test --mock` and `./build/recognition_async_test configs/standard4.yaml`. The 238 source files in this directory match the post-headless-fix NUC source manifest; only this note was added after that experiment.
+Offline checks: `./build/recognition_async_test --mock` and `./build/recognition_async_test configs/standard4.yaml`. At import, the 238-file directory snapshot matched the post-headless-fix NUC source manifest. Subsequent changes are documentation and `run_phase1.sh`; the tested business source is unchanged.

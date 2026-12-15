@@ -6,6 +6,8 @@
 
 | 日期 | 版本 | 从哪版改 | 改了什么 | 运行机器 | 提交 |
 |---|---|---|---|---|---|
+| 2026-12-16 | `x86/071_vision_27-x86-c1` | `x86/071_vision_27-x86-01`（源码基线 `131c7b1`） | 新建完整实验目录；相机容量 1 改 `drop_oldest`，检测器改可替换最新 pending + 1 个独占 InferRequest；补齐主机 steady 时间戳、逐阶段丢弃/停止残留计数、异步输入所有权与停止清理；实验脚本关闭 Tracker 的 `dt>100ms` 强制 lost 并固定纯识别。继承模型/阈值/PnP/EKF 数学参数不变。NUC i 正式 9 轮 C1，Session/计数闭合。 | NUC i（原生 x86）；此前 VM 冒烟/对照 | `e198442` |
+| 2026-12-16 | `x86/071_vision_27-x86-c2` | 同一 `071_vision_27-x86-01` 基线；业务源码与 C1 相同 | 新建独立目录；`run_phase1.sh` 选最多 2 个独占 InferRequest，保留一个最新 pending；乱序完成时只交付时间递增的结果，迟到丢弃单独计数。NUC i 正式 9 轮 C2：相对 C1 吞吐提高、同口径 Image Age 降低，但 9/9 轮达到 110°C 热上限；持续部署未验收。 | NUC i（原生 x86）；此前 VM 冒烟/对照 | `e198442` |
 | 2026-12-06 | `x86/071_vision_27-x86-01` | 上一提交（e208401） | 候选保存策略可配置（`diagnostics_candidates`：top2/top10/all，默认 top10）：按置信度保存 TopN 并保证 kept 全在集合内；每帧写 `candidates_total`/`candidates_truncated`；无成功候选时保留前 N 个 NMS 候选。只影响记录，不改 NMS/检测。VM 10 帧回放验证：帧 2 total=18 recorded=10 truncated=8 | 虚拟机（x86） | 见提交历史 |
 | 2026-12-06 | `x86/071_vision_27-x86-01` | 上一提交（4b05cff） | 常量诊断字段（网络形状/候选上限/截断数）改为每帧无条件删除（此前“该帧无候选”时会漏删）；相机实拍 133 s（2290 帧）验证：变量 328 条、check_rc=0、全部 PnP 有效 | 虚拟机（x86，CS 相机 DA5291286 实拍） | 见提交历史 |
 | 2026-12-06 | `x86/071_vision_27-x86-01` | 上一提交（9116bc2） | 录制口径按 11 组确认调整：① 加各阶段耗时（等帧/帧龄/PnP/跟踪/发令/整帧，`timings_ms`）；② 删重复时间戳（`timestamps.host_receive_ns`、`camera_device_raw`）、每帧 `type/session_id/run_id`、`record.telemetry_written`；③ 检测器写 `input`（use_roi/roi/offset/scale/source）；④ 删常量诊断（网络形状/候选上限/截断数）；⑤ 检测加 `center_xy`、删 `corner_scores`；⑥ PnP 加 `yaw_raw_rad / yaw_world_rad`；⑦ 跟踪补 `state/target_count/target{name,type,jumped,isinit,model_armors}/ekf_P_diag/世界系中心速度`；⑧ 瞄准写 `aimer` 块（弹速/延迟/飞行时间/回退/高速分支/时刻/瞄准点）；⑨ 发令补 `horizon_distance_m` 与发弹判定参数；⑩ `imu` 补 `ypr_rad` | 虚拟机（x86，10 帧回放验证） | 见提交历史 |
@@ -26,6 +28,8 @@
 ```
 开源 sp_vision_23(Python) → sp_vision_24(C++) → sp_vision_25(开源)
       ├── x86 主线：sp_vision_25-main-3(舵轮) → sp_25-main-3-03(I) → 071_vision_27-x86-01
+      │                                                  ├─→ 071_vision_27-x86-c1（1 请求）
+      │                                                  └─→ 071_vision_27-x86-c2（2 请求）
       ├── arm 线：  sp_25-main-3-02(上科大 AX650)
       └── debug(x86)线：Debug01 → Auto_debug(自动寻参+会话录制)
 ```
