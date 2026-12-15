@@ -1,0 +1,4 @@
+# Chessboard INNER corners: 12 x 9 squares, 11 x 8 inner corners.
+pattern_cols: 11
+pattern_rows: 8
+center_distance_mm: 10

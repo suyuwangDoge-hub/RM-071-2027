@@ -1,0 +1,18 @@
+pattern_cols: 10
+pattern_rows: 7
+center_distance_mm: 40
+
+R_gimbal2imubody: [1, 0, 0, 0, 1, 0,  0, 0, 1]
+# 重投影误差: 0.1396px
+camera_matrix: [1730.2290882544387, 0, 715.94790881027598, 0, 1729.1865880913492, 547.08802902179957, 0, 0, 1]
+distort_coeffs: [-0.071462098877095995, 0.11050777222339937, -1.8256864159590345e-06, 0.0022698210971113563, 0]
+camera_name: "hikrobot"
+exposure_ms: 30
+gain: 10.0
+vid_pid: "2bdf:0001"
+
+#####-----cboard参数-----#####
+quaternion_canid: 0x100
+bullet_speed_canid: 0x101
+send_canid: 0xff
+can_interface: "can0"
