@@ -1,0 +1,25 @@
+# 棋盘格内角点数（列 x 行），不是方格数
+pattern_cols: 11
+pattern_rows: 8
+# 棋盘格单个方格的边长（mm），即相邻内角点间距
+center_distance_mm: 40
+
+R_gimbal2imubody: [1, 0, 0, 0, 1, 0,  0, 0, 1]
+# 重投影误差: 0.1615px
+camera_matrix: [1777.911219679487, 0, 710.28617694658601, 0, 1775.1587419250261, 509.09801423038601, 0, 0, 1]
+distort_coeffs: [-0.058023632114494107, 0.13228886152331498, -0.0032193514704203889, 0.00062950800586978218, 0]
+camera_name: "hikrobot"
+exposure_ms: 30
+gain: 10.0
+vid_pid: "2bdf:0001"
+
+#####-----cboard参数-----#####
+quaternion_canid: 0x100
+bullet_speed_canid: 0x101
+send_canid: 0xff
+can_interface: "can0"
+
+# 机械参考点在云台坐标系中的位置
+# 单位：m，正方向依据实际云台坐标系定义
+# 尚未完成机械标定
+muzzle_translation_gimbal: [0.0, 0.0, 0.0]

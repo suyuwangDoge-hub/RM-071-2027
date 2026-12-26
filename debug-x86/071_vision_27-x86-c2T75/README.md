@@ -1,0 +1,171 @@
+# 071_vision_27-x86-c2T75 双请求版
+
+本说明适用于 `mt_auto_aim_debug`。从本工程根目录启动，默认读取 [configs/standard4_T75.yaml](configs/standard4_T75.yaml)。通信和无通信共用这一份配置。
+
+本目录是 `debug-x86` 的 T75 实时调试分支（仓库路径
+`debug-x86/071_vision_27-x86-c2T75`）。仓库内置的默认配置是当前小电脑的复现状态：
+`communication_enabled: false`、`fixed_command.enabled: true`，无相机即可启动固定值
+发送界面；需要摄像头识别时点窗口上的“摄像头识别”按钮，需要真正写 CAN 时把
+`communication_enabled` 改成 `true` 并接好下位机。
+
+| 配置项 | 默认值 | 作用 |
+|---|---|---|
+| `infer_request_count` | `2` | 最多两个 OpenVINO 请求同时在途，保留一个可替换的待处理帧。 |
+| `min_confidence` | `0.75` | YOLOv5 最终置信度过滤使用严格大于。 |
+| `communication_enabled` | `false` | 本仓库复现默认关闭通信；设为 `true` 才打开 CAN、接收下位机数据并允许发送。关闭时上位机数据仍实时计算和显示，反馈一栏显示“没有下位机”。 |
+| `fixed_command.enabled` | `true` | 本仓库复现默认进入无相机固定值模式；设为 `false`（或点界面“摄像头识别”）使用摄像头识别。 |
+| `auto_fire` | `false` | 保持自动发射关闭。开启通信时仍可能发送云台指令。 |
+| `record_mode` / `session_recording.enabled` | `video` / `true` | 保存诊断录像、Session 和工作台 ZIP。 |
+
+## 从零复现（换另一台小电脑）
+
+以下流程已在 Ubuntu 22.04 的 x86_64 虚拟机和 NVIDIA Jetson Orin NX（aarch64，Ubuntu 22.04）
+上实际编译运行。工程自带 Hikrobot/MindVision 的 amd64 和 arm64 库，CMake 按 CPU 架构自动选择。
+
+1. 取源码。桌面联动服务按 `~/aimbot/071_vision_27-x86-c2T75` 这个路径写死，建议放到这里：
+
+   ```bash
+   cd ~
+   git clone https://github.com/suyuwangDoge-hub/RM-071-2027.git
+   mkdir -p ~/aimbot
+   cp -a ~/RM-071-2027/debug-x86/071_vision_27-x86-c2T75 ~/aimbot/
+   cd ~/aimbot/071_vision_27-x86-c2T75
+   ```
+
+2. 安装 C++/Python 依赖（Ubuntu 22.04）：
+
+   ```bash
+   sudo apt update
+   sudo apt install -y build-essential cmake libopencv-dev libeigen3-dev libfmt-dev \
+     libspdlog-dev libyaml-cpp-dev nlohmann-json3-dev libusb-1.0-0-dev libceres-dev \
+     python3-pyqt5 python3-yaml python3-opencv
+   ```
+
+   OpenVINO 2024.6 需另行安装到 `/opt/intel/openvino_2024.6.0`。装在别处时，
+   configure 时传入 `-DOpenVINO_DIR=/你的/openvino/runtime/cmake` 即可（CMakeLists 已支持）；
+   没装 OpenVINO 会在 configure 阶段直接报 `find_package(OpenVINO)` 失败。
+
+3. 给海康相机加 USB 访问权限（只需一次）：
+
+   ```bash
+   echo 'SUBSYSTEM=="usb", ATTR{idVendor}=="2bdf", ATTR{idProduct}=="0001", MODE="0666", GROUP="plugdev"' \
+     | sudo tee /etc/udev/rules.d/99-hikrobot-usb.rules
+   sudo udevadm control --reload-rules
+   sudo udevadm trigger --subsystem-match=usb --attr-match=idVendor=2bdf --attr-match=idProduct=0001
+   lsusb | grep 2bdf        # 期望看到 2bdf:0001 U3V MV-CS016-10UC
+   ```
+
+   CMake 只有在 `/opt/MVS/include/MvCameraControl.h` 和
+   `${HIKROBOT_SDK_LIB_DIR}/libMvUsb3vTL.so` **都存在**时才使用 `/opt/MVS`；如果 `/opt/MVS`
+   只有单个 `libMvCameraControl.so`（Jetson 上遇到过），会自动回落工程内的
+   `io/hikrobot/lib/arm64` 或 `amd64` 完整库。若运行报
+   `MV_CC_EnumDevices failed: 0x80000006`，先查 `/dev/bus/usb/...` 权限和这条 udev 规则。
+
+4. 编译并跑单元测试：
+
+   ```bash
+   cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+   cmake --build build --target mt_auto_aim_debug -j4
+   cd tools/pose_communication_workbench
+   QT_QPA_PLATFORM=offscreen python3 -m unittest -q test_telemetry test_watch test_viewer
+   cd ../..
+   ```
+
+5. 启用监视窗口的桌面联动（当前桌面用户一次），然后启动：
+
+   ```bash
+   systemctl --user enable --now "$PWD/tools/pose_communication_workbench/t75-pose-watch.service"
+   ./build/mt_auto_aim_debug
+   ```
+
+   仓库默认配置会进入无相机固定值模式并显示“固定值发送”区；点右上角“摄像头识别”
+   可切到相机模式，再点“固定值发送”切回。切换按钮会改写 `fixed_command.enabled`，
+   并自动重启 `mt_auto_aim_debug`。摄像头模式的识别画面窗口标题是 `detection`。
+
+6. 要实际下发 CAN（而不只是显示/画图），把 `communication_enabled` 改成 `true`，确认
+   `ip link show can0` 正常、下位机反馈有效后重启 T75。没有反馈时 `CBoard::send` 会阻止
+   写 CAN，窗口顶部会明确标“未发送”；反馈有效后实际 TX 与反馈曲线才出现。
+
+   输出目录现在相对工程根：`logs/runs/<run_id>/`、`sessions/<session_id>/`、
+   `auto_runs/`（需要摄像头识别的 Session 模式才写）。固定值模式不创建 Session。
+
+## 固定值发送（无目标 / 无相机）
+
+`configs/standard4_T75.yaml` 的 `fixed_command` 可绕过相机、检测、PnP、Tracker 和 Aimer：
+
+```yaml
+fixed_command:
+  enabled: true
+  control: true       # CAN data[0]
+  shoot: false        # CAN data[1]
+  yaw_deg: 10.0       # 度，转换为 rad 后按原 CBoard 规则发送
+  pitch_deg: -5.0     # 度
+  horizon_distance_m: 1.25  # CAN data[6..7]，米
+```
+
+`enabled: true` 时程序不打开相机，也不读取识别结果，固定按 2 ms 周期调用同一个
+`io::CBoard::send(io::Command)`，所以发送的字段和 CAN 编码与正常流程完全一致。这个模式
+不创建录像/诊断 Session。实际写入 CAN 仍要求 `communication_enabled: true` 且下位机
+反馈有效；不满足时只把固定值作为“上位机计算结果（未发送）”显示在监视窗口。
+固定模式下 `control`/`shoot` 直接采用 YAML 值，`auto_fire` 不再改写 `shoot`。
+
+固定模式启动后，监视窗口的**固定值发送**区可直接编辑这 5 个字段（`control`、`shoot`、
+`Yaw`、`Pitch`、`距离`）。每次修改即通过 `fixed_command_port`（默认 9872，仅 127.0.0.1）
+向运行中的 T75 发送一包 JSON，固定命令线程下一次 2 ms 迭代就使用新值，不需要重启。
+窗口的 `取当前生成值` 可把最近一次有效的 `vision/debug` 生成命令复制到这 5 个字段。
+下方两张实时曲线图分别显示 Yaw/Pitch 的“指令（`vision/debug`）/ 实际 TX（`project/tx`）/
+下位机反馈（`project/feedback`）”，显示最近约 12 s。
+
+监视窗口右上角的 **摄像头识别 / 固定值发送** 两个按钮可以直接切换模式：点击会改写
+`configs/standard4_T75.yaml` 的 `fixed_command.enabled`（true=固定值，false=摄像头识别），
+然后结束当前 T75 并以新模式重新启动（约几秒；识别模式重新初始化相机/模型）。切换只允许
+一个 T75 实例，若有多个实例会拒绝并提示。没有相机时切到“摄像头识别”日志会报
+`Not found camera!`，这是正常的硬件缺失提示。
+
+监视窗口里，“上位机 → 下位机”的大号数值只有标注 **TX 快照 · 已提交** 时才是最近一次真正
+提交给 CAN 的帧；标注“这是上位机计算结果（未发送）”或“通信关闭”时只是待发送/计算值。
+
+**关闭通信**　将 `communication_enabled` 改为 `false` 后重启本程序即可，无需重新编译。该模式不打开 CAN、不等待 IMU；不创建 CBoard，但仍创建 Aimer/Shooter/命令生成线程，向本地 Plotter 发布上位机生成角、补偿角和补偿前角度。检测、PnP、跟踪、视频和逐帧记录仍运行。此时使用单位姿态占位，逐帧记录的 `imu` 和 `communication` 为空，没有实际 TX 快照。仅设置 `can_tx_enabled: false` 仍会接收和等待 IMU。
+
+## 构建
+
+目标为 Ubuntu x86_64。需安装原工程的 C++17、CMake、OpenCV、OpenVINO 2024.6、Eigen3、fmt、spdlog、yaml-cpp、nlohmann-json、libusb 等依赖。自动打包需要 Python 3、OpenCV（cv2）、NumPy 和 PyYAML。首次使用本版必须重新编译可执行文件。
+
+    cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+    cmake --build build --target mt_auto_aim_debug -j4
+
+## T75 实时姿态通信监视
+
+Ubuntu 图形桌面可以在本工程的 `mt_auto_aim_debug` 运行时自动显示[实时姿态通信监视窗口](tools/pose_communication_workbench/README.md)。它只显示实时数据：上位机生成命令与实际 TX 快照、补偿角、没加补偿角前的瞄准角、下位机反馈；没有下位机时显示“没有下位机”，上位机数据仍照常显示。不提供离线视频、历史回放或录制界面。窗口可直接修改 Yaw/Pitch 补偿角，约 2 ms 内作用于当前 `mt_auto_aim_debug`，不写回 YAML。监视窗口独立运行，关闭窗口不会停止视觉程序。工程位于 `~/aimbot/071_vision_27-x86-c2T75` 时，在根目录执行一次以下命令即可启用当前用户的桌面联动。
+
+    systemctl --user enable --now "$PWD/tools/pose_communication_workbench/t75-pose-watch.service"
+
+使用 `systemctl --user reload t75-pose-watch.service` 可以单独唤起窗口。补偿角输入框发送到 `configs/standard4_T75.yaml` 的 `live_offset_port`（默认 9871，127.0.0.1），“生效值”由 `mt_auto_aim_debug` 回读。
+
+## 运行与保存
+
+仓库默认 `fixed_command.enabled: true`、`communication_enabled: false`，所以直接运行
+`./build/mt_auto_aim_debug` 就进入无相机固定值模式（日志从 `[fixed]` 开始）。
+要从命令行走纯视觉/回放路径，先把 `fixed_command.enabled` 设为 `false`；固定模式优先于
+下面的 `--recognition-only` / `--video` 参数。
+
+    ./build/mt_auto_aim_debug
+    ./build/mt_auto_aim_debug --recognition-only
+    ./build/mt_auto_aim_debug --video=/path/to/input.avi --headless
+
+摄像头模式启动时查看 `[startup]` 中的 `infer_request_count`、`min_confidence` 和
+`communication_enabled`。`communication_enabled` 表示通信请求，通信是否成功需看 CAN 反馈；
+无下位机时保持 `false` 可不等待 IMU。旧配置的 `recognition_only: true` 仍会强制关闭通信。
+命令行 `--infer-requests=1` 或 `--infer-requests=2` 可临时覆盖 YAML。
+
+在预览窗口按 `q` 或在终端按一次 `Ctrl+C`，等待打印 `zip:` 路径及退出日志。程序会先关闭录像并校验 Session，再生成 ZIP。`Ctrl+C` 正常收尾的退出码为 130。`SIGTERM` 只收尾、校验，不自动打包。异常结束或录像队列丢帧时应另查 `session_info.json` 中的 `recording.complete` 和计数器。
+
+| 输出 | 默认位置 |
+|---|---|
+| 分段录像、逐帧日志和打包状态 | `logs/runs/<run_id>/`（相对工程根） |
+| 原始录像和 Session | `sessions/<session_id>/`（相对工程根） |
+| 工作台数据包 | 工程根目录下的 `auto_runs/AutoTuning_<session_id>.zip` |
+
+Session 的 `raw_camera.avi` 保存处理过的帧所对应的无标注画面，标称播放帧率为 30 FPS。实际采集时间以 `frames.csv` 为准。ZIP 的 `videos/` 目录存放 AVI，`session/` 保留配置快照、原始帧号、时间戳、逐帧数据和事件。工作台表格按视频帧序号索引，采集帧号可能跳号。保持 `session_recording.max_segment_frames: 0` 以使用单个 AVI。重复导出会追加编号。
+
+标定配置为 `configs/calibration.yaml`，棋盘格为 11 × 8 内角点，间距 40 mm。原始合并依据见 [版本说明](版本说明.md)。`docs/upstream` 下的说明仅为历史记录。

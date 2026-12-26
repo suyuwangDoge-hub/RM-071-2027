@@ -1,0 +1,17 @@
+[Unit]
+Description=T75 real-time pose monitor for the current desktop
+PartOf=graphical-session.target
+After=graphical-session-pre.target
+ConditionPathExists=%h/aimbot/071_vision_27-x86-c2T75/configs/standard4_T75.yaml
+
+[Service]
+Type=simple
+WorkingDirectory=%h/aimbot/071_vision_27-x86-c2T75/tools/pose_communication_workbench
+ExecStart=/usr/bin/python3 -B -u watch_project.py
+ExecReload=/bin/kill -USR1 $MAINPID
+Restart=on-failure
+RestartSec=5s
+NoNewPrivileges=true
+
+[Install]
+WantedBy=graphical-session.target

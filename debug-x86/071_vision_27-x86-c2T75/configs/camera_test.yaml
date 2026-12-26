@@ -1,0 +1,9 @@
+camera_name: "hikrobot"
+exposure_ms: 30
+gain: 10.0
+vid_pid: "2bdf:0001"
+
+# 机械参考点在云台坐标系中的位置
+# 单位：m，正方向依据实际云台坐标系定义
+# 尚未完成机械标定
+muzzle_translation_gimbal: [0.0, 0.0, 0.0]

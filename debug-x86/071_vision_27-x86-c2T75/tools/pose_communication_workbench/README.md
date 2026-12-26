@@ -1,0 +1,107 @@
+# 071 · T75 实时姿态通信监视
+
+只显示 `mt_auto_aim_debug` 正在发生的实时数据，不提供离线视频、历史回放或录制界面。
+窗口独立于视觉程序；关闭窗口不会停止 `mt_auto_aim_debug`。
+
+## 窗口显示什么
+
+| 界面 | 来源 | 说明 |
+|---|---|---|
+| 上位机 → 下位机 | `project/tx` 快照 | 最近一次 CBoard 成功提交的 TX：Yaw/Pitch、control、shoot、age、原始 CAN ID/DLC/字节。没有成功提交时，大号数值改用当前生成的上位机计算结果并标注“未发送”，不会只显示空白。 |
+| 当前生成（含补偿） | `vision/debug` | 命令线程刚生成的命令角及 control/shoot、水平距离，不代表已经写入 CAN。 |
+| 补偿角 · 实时修改 | `vision/debug` 的 Aimer 回读 + 两个输入框 | 输入框是本次希望生效的 Yaw/Pitch 补偿角；“生效值”是 `mt_auto_aim_debug` 回读出的正在使用的值。 |
+| 没加补偿角前 | `Aimer::debug.pre_comp_*` | 由 Aimer 直接给出的命令瞄准角（已含弹道解算），未加 `yaw_offset` / `pitch_offset`；不是纯几何视线角。 |
+| 当前下位机 → 上位机 | 直接 CAN 四元数或 `project/feedback` | Yaw/Pitch/Roll、弹速、mode、shoot_mode 等。没有有效反馈就显示“没有下位机”；上位机生成、补偿前角度和 TX 仍照常显示。 |
+
+“上位机 → 下位机”的大号数值只有在说明为 **TX 快照 · 已提交** 时才是实际提交给 CAN 的
+最近一帧；“这是上位机计算结果（未发送）”/“通信关闭”都只是待发送或仅用于预览的值。
+`fixed_command.enabled: true` 时程序不经过相机和目标，仍向本窗口发布固定命令遥测；
+窗口显示、TX 快照和 CAN 编码与正常模式一致。
+
+窗口下部的 **固定值发送** 区有 `control`、`shoot`、`Yaw`、`Pitch`、`距离` 五个可编辑字段；
+改动即向 `127.0.0.1:fixed_command_port`（默认 9872）发回环 UDP JSON，运行中的固定模式
+T75 在下一轮（约 2 ms）使用新值。`取当前生成值` 把当前有效生成命令复制到这五个字段。
+下方两张实时曲线图分别显示 Yaw、Pitch 的 **指令 / 实际 TX / 下位机反馈** 三组曲线（最近
+约 12 s）：蓝色指令来自 `vision/debug`；紫色实际 TX 来自 `project/tx`；绿色反馈来自
+`project/feedback`。没有下位机时只有指令曲线，不代表已实际发送。
+
+窗口右上角有 **摄像头识别** 与 **固定值发送** 两个按钮。点击会先改
+`configs/standard4_T75.yaml` 的 `fixed_command.enabled`（true=固定值，false=摄像头），
+再 SIGTERM 当前单实例 T75，等进程退出后按新模式重新启动（识别模式带
+`--disable-dt-gap-reset`，仅当 `communication_enabled:false`）。所以按钮切换会重启 T75、
+重新初始化；当前有多个 T75 实例时拒绝切换。切到固定值发送后 `fixed_command_port` 会监听
+9872，新的固定值输入和曲线随即可用。
+
+所有角度在界面上按度显示。模块名里的 `yaw_offset`、`pitch_offset` 含义与 `tasks/auto_aim/aimer.cpp` 一致：
+`yaw = atan2(y,x) + yaw_offset`，`pitch = -(trajectory.pitch + pitch_offset)`。
+
+## 自动出现与手动打开
+
+工程在 `~/aimbot/071_vision_27-x86-c2T75` 时，在项目根目录执行一次即可启用桌面登录联动：
+
+```bash
+systemctl --user enable --now "$PWD/tools/pose_communication_workbench/t75-pose-watch.service"
+# 只显示或置前窗口（不会启动视觉程序）
+systemctl --user reload t75-pose-watch.service
+systemctl --user status t75-pose-watch.service --no-pager
+journalctl --user -u t75-pose-watch.service -n 20 --no-pager
+```
+
+也可以单独打开：
+
+```bash
+cd ~/aimbot/071_vision_27-x86-c2T75
+python3 tools/pose_communication_workbench/pose_communication_workbench.py \
+  --config configs/standard4_T75.yaml
+```
+
+需要图形桌面、Python 3.10+、PyQt5 和 PyYAML。`--offline` 只用于空界面调试，不启动接收线程。
+
+联动窗口按 T75 进程打开的本地 UDP 发布端口筛选遥测。直接启动界面则接收本机
+`127.0.0.1:9870`。
+
+## 实时修改补偿角
+
+窗口右下角的 **Yaw 补偿 / Pitch 补偿** 输入框可直接改数值（方向键或鼠标微调也行）。
+每改一次，窗口向 `127.0.0.1:9871` 发送一条回环 UDP JSON，例如：
+
+```json
+{"yaw_offset_deg": -1.5, "pitch_offset_deg": 0.25}
+```
+
+`mt_auto_aim_debug` 的 `LiveOffsetServer` 收到后立即更新 Aimer 的 `yaw_offset_` /
+`pitch_offset_`，下一次命令线程迭代（约 2 ms）就使用新补偿角，不需要重启程序。
+“生效值”与“当前生成（含补偿）”会随下一包遥测更新；“没加补偿角前”不会变。
+
+- 该修改**只作用于当前运行**，不会写回 `configs/standard4_T75.yaml`。要永久保存，请自己改 YAML 的
+  `yaw_offset` / `pitch_offset` 后重启或下次启动使用。
+- “恢复启动时 YAML”把输入框恢复为窗口启动时读到 `configs/standard4_T75.yaml` 的值并立即发送。
+  “清零”把两个补偿都设为 0 并立即发送。
+- 端口由 `configs/standard4_T75.yaml` 的 `live_offset_port` 配置，默认 9871；只绑定 `127.0.0.1`。
+- 如果 T75 没有运行或没有启动 `LiveOffsetServer`，UDP 发送不会报错，但“生效值”不会变。
+  若端口绑定失败，T75 日志会有 `[live_offsets] disabled`，视觉主流程仍继续运行。
+
+## 没有下位机时
+
+`configs/standard4_T75.yaml` 的 `communication_enabled` 只决定是否打开 CAN 并尝试发送。
+以下情况仍会创建 Aimer/Shooter/命令生成线程并继续向监视窗口发布上位机数据：
+
+- `communication_enabled: false`；
+- `can0` 不存在、CBoard 初始化失败；
+- CBoard 初始化成功但下位机反馈超时。
+
+没有下位机时界面反馈区显示“没有下位机”。此时 Aimer 使用单位姿态占位、弹速采用
+Aimer 的 fallback（<14 m/s 时按 23 m/s）；这些只是上位机可用数据，不代表实测姿态。
+`recognition_only: true`、`--recognition-only` 或 `--video` 仍会按原语义关闭上位机命令生成。
+
+## 自检
+
+```bash
+cd ~/aimbot/071_vision_27-x86-c2T75/tools/pose_communication_workbench
+python3 -m py_compile *.py
+python3 pose_communication_workbench.py --self-test
+QT_QPA_PLATFORM=offscreen python3 -m unittest -v
+```
+
+旧的历史回放/录制实现 (`records.py` 等) 已不进入实时监视窗口。`mt_auto_aim_debug` 自己保存
+Session/ZIP 的逻辑没有被本工具改动。

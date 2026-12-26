@@ -1,0 +1,182 @@
+"""Live-only viewer checks. Uses no CAN, camera, production process or UDP publisher."""
+import json
+import math
+import os
+import tempfile
+import time
+import unittest
+from pathlib import Path
+from unittest.mock import Mock
+
+os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+try:
+    from PyQt5.QtWidgets import QApplication
+    from viewer import Workbench, set_fixed_enabled_in_text
+except ImportError:
+    QApplication = None
+
+from pose_communication_workbench import LatestQueue, parse_influx
+from watch_project import Run, DEFAULT_CONFIG
+
+
+@unittest.skipUnless(QApplication, "PyQt5 required")
+class ViewerTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.app = QApplication.instance() or QApplication([])
+        cls.app.setQuitOnLastWindowClosed(False)
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.folder = Path(tmp.name)
+        self.cfg = dict(path=str(self.folder / "test.yaml"), yaw_offset_deg=-2,
+                        pitch_offset_deg=0, live_offset_port=9871,
+                        fixed_command_port=9872,
+                        fixed_command=dict(enabled=True, control=True, shoot=False,
+                                           yaw_deg=0.0, pitch_deg=0.0,
+                                           horizon_distance_m=0.0),
+                        telemetry_port=9870)
+        self.w = Workbench(self.cfg, self.folder, LatestQueue(), [])
+        self.addCleanup(self.w.close)
+        self.run1 = Run(17, 20, DEFAULT_CONFIG, "实时监视")
+        self.w.project_changed({self.run1}, True)
+        self.w.project_ports = {40000}
+
+    def receive(self, payload, port=40000):
+        self.w.inbox.put(dict(source="udp", host_monotonic_ns=time.monotonic_ns(),
+                              fields=parse_influx(payload), peer=["127.0.0.1", port]))
+        self.w.tick()
+
+    def test_live_data_and_missing_lower_board(self):
+        w = self.w
+        self.assertEqual(w.fb_value.text(), "没有下位机")
+
+        # Command packet: pre-compensation angles, applied offsets, generated command.
+        self.receive(b"vision/debug command_valid=1,cmd_yaw_rad=0.2,cmd_pitch_rad=0.03,"
+                     b"shoot_requested=0,horizon_distance_m=2.5,yaw_offset_deg=-2,"
+                     b"pitch_offset_deg=0,pre_comp_yaw_rad=0.2349,pre_comp_pitch_rad=-0.065")
+        self.assertIn("含补偿", w.gen_value.text())
+        self.assertIn(f"{math.degrees(0.2):+.2f}°", w.gen_value.text())
+        self.assertIn(f"{math.degrees(0.2349):+.2f}°", w.pre_value.text())
+        self.assertIn(f"{math.degrees(-0.065):+.2f}°", w.pre_value.text())
+        self.assertIn("2.50 m", w.gen_value.text())
+        # With no lower board, the calculated command is still the main value.
+        self.assertIn(f"{math.degrees(0.2):+.2f}°", w.tx_value.text())
+        self.assertIn("上位机计算结果（未发送）", w.tx_note.text())
+        self.assertEqual(w.fb_value.text(), "没有下位机")
+        self.assertIn("上位机数据仍照常显示", w.fb_note.text())
+        self.assertIn("生效值：Yaw -2.000°", w.applied_label.text())
+
+        # Actual TX snapshot.
+        self.receive(b"project/tx valid=1,control=1,shoot=0,age_ms=8,yaw=0.19,"
+                     b"pitch=0.025,horizon_distance=2.4")
+        self.assertIn(f"{math.degrees(0.19):+.2f}°", w.tx_value.text())
+        self.assertIn("TX 快照", w.tx_note.text())
+        self.assertIn("control 1", w.tx_note.text())
+        self.assertIn("距离 2.400 m", w.tx_note.text())
+
+        # Lower board -> upper feedback.
+        self.receive(b"project/feedback valid=1,yaw=0.2,pitch=0.01,roll=0.0,"
+                     b"bullet_speed=25.0,mode=1,shoot_mode=2,ft_angle=0.0")
+        self.assertNotEqual(w.fb_value.text(), "没有下位机")
+        self.assertIn("25.00 m/s", w.fb_note.text())
+        self.assertIn("auto_aim", w.fb_note.text())
+
+    def test_live_offset_edit_sends_loopback(self):
+        w = self.w
+        sent = []
+
+        def capture(data, address):
+            sent.append((json.loads(data.decode("utf-8")), address))
+            return len(data)
+
+        original_socket = w.live_socket
+        w.live_socket = Mock()
+        original_socket.close()
+        w.live_socket.sendto.side_effect = capture
+        w.offset_boxes["yaw"].setValue(20)
+        self.assertEqual(sent[-1][0], {"yaw_offset_deg": 20.0, "pitch_offset_deg": 0.0})
+        self.assertEqual(sent[-1][1], ("127.0.0.1", 9871))
+        w.offset_boxes["pitch"].setValue(3)
+        self.assertEqual(sent[-1][0], {"yaw_offset_deg": 20.0, "pitch_offset_deg": 3.0})
+        w.set_offsets(0, 0)
+        self.assertEqual(sent[-1][0], {"yaw_offset_deg": 0.0, "pitch_offset_deg": 0.0})
+        w.restore()
+        self.assertAlmostEqual(w.offset_boxes["yaw"].value(), -2)
+        self.assertAlmostEqual(w.offset_boxes["pitch"].value(), 0)
+        self.assertEqual(sent[-1][0], {"yaw_offset_deg": -2.0, "pitch_offset_deg": 0.0})
+
+        # The running T75 publishes the offsets actually applied by Aimer.
+        self.receive(b"vision/debug command_valid=1,cmd_yaw_rad=0.2,cmd_pitch_rad=0.03,"
+                     b"yaw_offset_deg=20,pitch_offset_deg=3,pre_comp_yaw_rad=0.1,"
+                     b"pre_comp_pitch_rad=-0.2")
+        self.assertIn("生效值：Yaw +20.000°   Pitch +3.000°", w.applied_label.text())
+
+    def test_fixed_command_fields_send_all_values_and_feed_curves(self):
+        w = self.w
+        sent = []
+        original_socket = w.fixed_socket
+        w.fixed_socket = Mock()
+        original_socket.close()
+
+        def capture(data, address):
+            sent.append((json.loads(data.decode("utf-8")), address))
+            return len(data)
+
+        w.fixed_socket.sendto.side_effect = capture
+        w.fixed_boxes["control"].setChecked(False)
+        w.fixed_boxes["shoot"].setChecked(True)
+        w.fixed_boxes["yaw_deg"].setValue(12.5)
+        w.fixed_boxes["pitch_deg"].setValue(-4.25)
+        w.fixed_boxes["horizon_distance_m"].setValue(1.5)
+        w.fixed_boxes["control"].setChecked(True)
+        self.assertEqual(sent[-1], (
+            {"control": True, "shoot": True, "yaw_deg": 12.5,
+             "pitch_deg": -4.25, "horizon_distance_m": 1.5},
+            ("127.0.0.1", 9872)))
+        self.assertIn("已发送固定值", w.fixed_send_note.text())
+
+        self.receive(b"vision/debug command_valid=1,cmd_yaw_rad=0.2,cmd_pitch_rad=0.03,"
+                     b"shoot_requested=0,horizon_distance_m=2.5,fixed_command=1")
+        self.assertTrue(w.active_row["fixed_command"])
+        self.assertIn("固定值模式：已连接", w.fixed_state.text())
+        self.assertAlmostEqual(w.trend_rows[-1]["cmd_yaw"], math.degrees(0.2), places=5)
+        self.assertAlmostEqual(w.trend_rows[-1]["cmd_pitch"], math.degrees(0.03), places=5)
+        self.receive(b"project/feedback valid=1,yaw=0.21,pitch=0.02,roll=0.0")
+        self.assertAlmostEqual(w.trend_rows[-1]["fb_yaw"], math.degrees(0.21), places=5)
+        self.assertAlmostEqual(w.trend_rows[-1]["fb_pitch"], math.degrees(0.02), places=5)
+
+    def test_mode_switch_edits_only_fixed_command_enabled(self):
+        text = (
+            "communication_enabled: true\n"
+            "fixed_command:\n"
+            "  enabled: false  # keep comment\n"
+            "  control: true\n"
+            "next_section: 1\n"
+        )
+        changed = set_fixed_enabled_in_text(text, True)
+        self.assertIn("  enabled: true  # keep comment\n", changed)
+        self.assertIn("communication_enabled: true\n", changed)
+        self.assertIn("  control: true\n", changed)
+        self.assertIn("next_section: 1\n", changed)
+        self.assertEqual(set_fixed_enabled_in_text(changed, False), text)
+
+    def test_project_restart_drops_previous_udp_state(self):
+        w = self.w
+        data = b"vision/debug command_valid=1,cmd_yaw_rad=0.2,cmd_pitch_rad=0.03"
+        self.receive(data)
+        self.assertIsNotNone(w.active_row.get("command_yaw_deg"))
+        w.project_changed(set(), False)
+        w.tick()
+        self.assertIsNone(w.active_row.get("command_yaw_deg"))
+        w.project_changed({self.run1}, True)
+        w.project_ports = set()
+        w.project_since = time.monotonic_ns()
+        self.receive(data)
+        self.assertEqual(w.filtered, 1)
+        self.assertIsNone(w.active_row.get("command_yaw_deg"))
+
+
+if __name__ == "__main__":
+    unittest.main()

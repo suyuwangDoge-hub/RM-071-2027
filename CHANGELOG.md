@@ -6,6 +6,7 @@
 
 | 日期 | 版本 | 从哪版改 | 改了什么 | 运行机器 | 提交 |
 |---|---|---|---|---|---|
+| 2026-12-27 | `debug-x86/071_vision_27-x86-c2T75` | `x86/071_vision_27-x86-c2` + `phase1_round6`/棋盘格/相机快照合并 | 新建独立 T75 实时调试目录：纯实时监视窗口（去掉历史回放）显示生成/实际 TX、补偿角、补偿前角、反馈；在线改补偿；无下位机仍发布上位机数据；`fixed_command` 无相机固定值模式 + 5 字段实时编辑；Yaw/Pitch 指令/TX/反馈曲线；“摄像头识别 / 固定值发送”按钮（改 YAML 并自动重启）；Large dt 标志可关；OpenVINO_DIR 可覆盖、MVS 缺传输库回落 bundled、split_video 补 yaml-cpp；仓库默认复现状态 `communication_enabled:false` + `fixed_command.enabled:true`、相对输出路径。| Jetson Orin NX aarch64（nvidia-desktop）实机 + VMware x86 编译/测试 | 见本次提交 |
 | 2026-12-16 | `x86/071_vision_27-x86-c1` | `x86/071_vision_27-x86-01`（源码基线 `131c7b1`） | 新建完整实验目录；相机容量 1 改 `drop_oldest`，检测器改可替换最新 pending + 1 个独占 InferRequest；补齐主机 steady 时间戳、逐阶段丢弃/停止残留计数、异步输入所有权与停止清理；实验脚本关闭 Tracker 的 `dt>100ms` 强制 lost 并固定纯识别。继承模型/阈值/PnP/EKF 数学参数不变。NUC i 正式 9 轮 C1，Session/计数闭合。 | NUC i（原生 x86）；此前 VM 冒烟/对照 | `e198442` |
 | 2026-12-16 | `x86/071_vision_27-x86-c2` | 同一 `071_vision_27-x86-01` 基线；业务源码与 C1 相同 | 新建独立目录；`run_phase1.sh` 选最多 2 个独占 InferRequest，保留一个最新 pending；乱序完成时只交付时间递增的结果，迟到丢弃单独计数。NUC i 正式 9 轮 C2：相对 C1 吞吐提高、同口径 Image Age 降低，但 9/9 轮达到 110°C 热上限；持续部署未验收。 | NUC i（原生 x86）；此前 VM 冒烟/对照 | `e198442` |
 | 2026-12-06 | `x86/071_vision_27-x86-01` | 上一提交（e208401） | 候选保存策略可配置（`diagnostics_candidates`：top2/top10/all，默认 top10）：按置信度保存 TopN 并保证 kept 全在集合内；每帧写 `candidates_total`/`candidates_truncated`；无成功候选时保留前 N 个 NMS 候选。只影响记录，不改 NMS/检测。VM 10 帧回放验证：帧 2 total=18 recorded=10 truncated=8 | 虚拟机（x86） | 见提交历史 |
@@ -32,6 +33,7 @@
       │                                                  └─→ 071_vision_27-x86-c2（2 请求）
       ├── arm 线：  sp_25-main-3-02(上科大 AX650)
       └── debug(x86)线：Debug01 → Auto_debug(自动寻参+会话录制)
+                         └─► 071_vision_27-x86-c2T75(T75 实时监视+固定值)
 ```
 
 详见根目录 [代码脉络图.md](代码脉络图.md) 与 [版本差异详解.md](版本差异详解.md)。
