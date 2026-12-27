@@ -36,6 +36,7 @@ CALIBRATION_KEYS = (
     "R_gimbal2imubody", "R_camera2gimbal", "t_camera2gimbal",
     "camera_matrix", "distort_coeffs",
 )
+PRESET_KEYS = CALIBRATION_KEYS + ("yaw_offset", "pitch_offset")
 CALIBRATION_BEGIN = "# ---- CALIBRATION_PRESET_BEGIN ----"
 CALIBRATION_END = "# ---- CALIBRATION_PRESET_END ----"
 
@@ -119,7 +120,16 @@ def set_calibration_in_text(text, preset):
     end_line = text.rfind("\n", 0, end) + 1
     if start_next < 0 or end_line <= start_next:
         raise ValueError("config has an invalid CALIBRATION_PRESET block")
-    return text[:start_next + 1] + calibration_block_text(preset) + text[end_line:]
+    text = text[:start_next + 1] + calibration_block_text(preset) + text[end_line:]
+    for key in ("yaw_offset", "pitch_offset"):
+        if key not in preset:
+            continue
+        pattern = re.compile(rf"(?m)^{key}\s*:.*$")
+        text, count = pattern.subn(
+            f"{key}: " + json.dumps(preset[key]), text, count=1)
+        if count != 1:
+            raise ValueError(f"config has no active {key} field")
+    return text
 
 
 def set_pnp_calibration_in_text(text, preset):
@@ -162,12 +172,22 @@ def load_calibration_presets(path):
 def matching_calibration_id(config, presets):
     for preset_id, preset in presets.items():
         match = True
-        for key in CALIBRATION_KEYS:
+        for key in PRESET_KEYS:
+            if key not in preset:
+                continue
             got, want = config.get(key), preset.get(key)
-            if not isinstance(got, list) or len(got) != len(want):
+            if key in CALIBRATION_KEYS and (
+                    not isinstance(got, list) or not isinstance(want, list)
+                    or len(got) != len(want)):
                 match = False
                 break
             try:
+                if key not in CALIBRATION_KEYS:
+                    if not math.isclose(float(got), float(want),
+                                        rel_tol=1e-9, abs_tol=1e-12):
+                        match = False
+                        break
+                    continue
                 if not all(math.isclose(float(a), float(b), rel_tol=1e-9, abs_tol=1e-12)
                            for a, b in zip(got, want)):
                     match = False
@@ -710,6 +730,10 @@ class Workbench(QMainWindow):
             self.switch_note.setText(f"修改标定参数失败:{exc}")
             return
         self.calibration_id = parameter_id
+        self.cfg["yaw_offset_deg"] = float(
+            preset.get("yaw_offset", self.cfg["yaw_offset_deg"]))
+        self.cfg["pitch_offset_deg"] = float(
+            preset.get("pitch_offset", self.cfg["pitch_offset_deg"]))
         self._refresh_calibration_buttons()
         self._start_switch(
             bool(self.fixed_values["enabled"]), "标定" + str(preset["label"]))

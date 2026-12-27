@@ -128,9 +128,11 @@ fixed_command:
 `configs/calibration_presets.yaml`）：**参数1** 是旧标定（yaw-87.85 / pitch0.28 /
 roll2.68 degree，重投影误差 0.1615 px），**参数2** 是 2026-12-27 起正在使用的新标定
 （yaw-178.13 / pitch0.88 / roll0.96 degree，重投影误差 0.0844 px）。点击按钮会改写
-`configs/standard4_T75.yaml` 的标定块，同时更新 `configs/calibration.yaml` 的相机内参和
-R_gimbal2imubody，然后重启 T75（标定只在启动时读入）。启动后按钮选中项按当前 YAML 数值
-自动匹配，参数1 或 参数2 之外的手改标定两个按钮都不选中。
+`configs/standard4_T75.yaml` 的标定块及 `yaw_offset`/`pitch_offset`，同时更新
+`configs/calibration.yaml` 的相机内参和 R_gimbal2imubody，然后重启 T75（标定只在启动时读入）。
+**参数1** 的补偿角是 Yaw `-2.0` / Pitch `0.0`，**参数2** 是 Yaw `-177.5` / Pitch `0.0`。
+启动后按钮选中项按当前 YAML 的五项标定数组和这两项补偿角自动匹配，参数1 或 参数2 之外的
+手改值两个按钮都不选中。
 
 监视窗口里，“上位机 → 下位机”的大号数值只有标注 **TX 快照 · 已提交** 时才是最近一次真正
 提交给 CAN 的帧；标注“这是上位机计算结果（未发送）”或“通信关闭”时只是待发送/计算值。

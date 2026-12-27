@@ -14,7 +14,7 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 try:
     from PyQt5.QtWidgets import QApplication
     from viewer import (
-        CALIBRATION_KEYS, Workbench, matching_calibration_id,
+        PRESET_KEYS, Workbench, matching_calibration_id,
         set_calibration_in_text, set_fixed_enabled_in_text,
         set_pnp_calibration_in_text,
     )
@@ -195,8 +195,10 @@ class ViewerTests(unittest.TestCase):
             self.assertEqual(matching_calibration_id(changed, w.calibration_presets),
                              "parameter1")
             for key in original:
-                if key not in CALIBRATION_KEYS:
+                if key not in PRESET_KEYS:
                     self.assertEqual(original[key], changed[key], key)
+            self.assertEqual(changed["yaw_offset"], -2.0)
+            self.assertEqual(changed["pitch_offset"], 0.0)
             self.assertEqual(changed["camera_matrix"],
                              w.calibration_presets["parameter1"]["camera_matrix"])
             pnp = yaml.safe_load(

@@ -68,7 +68,7 @@ max_temp_lost_count: 15
 outpost_max_temp_lost_count: 75
 
 #####-----aimer参数-----#####
-yaw_offset: -2 # degree -2.5
+yaw_offset: -177.5 # 参数2 的 yaw 补偿
 pitch_offset: 0 # degree 2
 comming_angle: 60 # degree
 leaving_angle: 20 # degree
