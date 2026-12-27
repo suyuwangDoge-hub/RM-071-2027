@@ -2,7 +2,7 @@
 infer_request_count: 2
 # true 接收 CAN 反馈并允许原有云台跟随；false 不打开 CAN，仍录制视频和数据包。
 # --recognition-only 或 --video 回放会强制关闭通信。auto_fire 保持关闭。
-communication_enabled: false
+communication_enabled: true
 # 实时监视窗口修改补偿角的回环 UDP 端口（只监听 127.0.0.1）
 live_offset_port: 9871
 # 实时监视窗口修改固定值的回环 UDP 端口（仅 fixed_command.enabled=true 时监听）
@@ -11,7 +11,7 @@ fixed_command_port: 9872
 # 的 io::Command 全部字段循环发送（yaw/pitch 填度，horizon_distance_m 填米）。
 # 真正上 CAN 仍需 communication_enabled: true 且下位机反馈有效。
 fixed_command:
-  enabled: true
+  enabled: false
   control: true
   shoot: false
   yaw_deg: 0.0
@@ -131,6 +131,9 @@ can_tx_enabled: true
 can_protocol_verified: true
 imu_timeout_ms: 100
 feedback_timeout_ms: 100
+# true=必须同时收到 0x100 四元数和 0x101 状态帧才允许 TX；false=只看四元数
+# （i 当前用 false；没有 0x101 时弹速用 23 m/s 回退放行）
+require_status_feedback: false
 
 #####-----gimbal参数-----#####
 com_port: "/dev/gimbal"

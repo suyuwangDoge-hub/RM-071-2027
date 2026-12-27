@@ -39,7 +39,8 @@
 |---|---|---|
 | `src/mt_auto_aim_debug.cpp` | 新增 `run_fixed_command_mode`：`fixed_command.enabled: true` 时跳过相机/检测/跟踪/Aimer；按 2 ms 周期调用同一个 `CBoard::send(io::Command)`。新增 `LiveFixedCommandServer` 监听 127.0.0.1:9872，可在运行中修改 `control/shoot/yaw_deg/pitch_deg/horizon_distance_m` | 没目标、没相机也能发送指定固定值；窗口改值即时生效 |
 | `tools/pose_communication_workbench/viewer.py` 等 | 增加固定值发送区、5 字段 JSON、取当前生成值按钮；顶部模式按钮切换 `fixed_command.enabled`，SIGTERM 当前实例后重新启动；同屏实时曲线 | 不用手改 YAML、不用手工重启；切换结果持久到 YAML |
-| `configs/standard4_T75.yaml` | 新增 `live_offset_port: 9871`、`fixed_command_port: 9872`、`fixed_command` 五字段块；仓库默认 `communication_enabled:false`、`fixed_command.enabled:true`、相对输出路径 `logs/runs` / `sessions` | 新机 clone 后直接进入无相机固定值模式；接电控后改 true、按按钮可切摄像头识别 |
+| `configs/standard4_T75.yaml` | 新增 `live_offset_port: 9871`、`fixed_command_port: 9872`、`fixed_command` 五字段块；仓库默认按 i 当前部署 `communication_enabled:true`、`fixed_command.enabled:false`、`require_status_feedback:false`、相对输出路径 `logs/runs` / `sessions` | 新机 clone 后直接进入摄像头识别并允许发送；按按钮可切无相机固定值 |
+| `io/cboard.{hpp,cpp}` | 新增配置 `require_status_feedback`（缺省 true，保持原 0x100+0x101 校验）；false 时仅收到 0x100 四元数也可令 `feedback_valid()` 为真并放行 IMU/TX | 电控没发 0x101 状态帧时不至于永久 blocked；弹速 0 会回退 23 m/s；i 当前用 false |
 
 固定值的 5 个字段就是 `io::Command` 的全部字段。`CBoard::send` 的 8 字节布局不变：
 data[0]=control, data[1]=shoot, data[2..3]=yaw(rad×1e4, int16 BE),

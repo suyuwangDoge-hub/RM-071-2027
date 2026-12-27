@@ -3,17 +3,18 @@
 本说明适用于 `mt_auto_aim_debug`。从本工程根目录启动，默认读取 [configs/standard4_T75.yaml](configs/standard4_T75.yaml)。通信和无通信共用这一份配置。
 
 本目录是 `debug-x86` 的 T75 实时调试分支（仓库路径
-`debug-x86/071_vision_27-x86-c2T75`）。仓库内置的默认配置是当前小电脑的复现状态：
-`communication_enabled: false`、`fixed_command.enabled: true`，无相机即可启动固定值
-发送界面；需要摄像头识别时点窗口上的“摄像头识别”按钮，需要真正写 CAN 时把
-`communication_enabled` 改成 `true` 并接好下位机。
+`debug-x86/071_vision_27-x86-c2T75`）。仓库内置的默认配置是当前 i 小电脑的复现状态：
+`communication_enabled: true`、`fixed_command.enabled: false`、`require_status_feedback: false`，
+启动即进入摄像头识别并允许实际 CAN 发送（仍需 CAN 反馈有效）。没有相机时可在窗口点
+“固定值发送”切到无相机固定值模式，或把 `fixed_command.enabled` 改成 `true`。
 
 | 配置项 | 默认值 | 作用 |
 |---|---|---|
 | `infer_request_count` | `2` | 最多两个 OpenVINO 请求同时在途，保留一个可替换的待处理帧。 |
 | `min_confidence` | `0.75` | YOLOv5 最终置信度过滤使用严格大于。 |
-| `communication_enabled` | `false` | 本仓库复现默认关闭通信；设为 `true` 才打开 CAN、接收下位机数据并允许发送。关闭时上位机数据仍实时计算和显示，反馈一栏显示“没有下位机”。 |
-| `fixed_command.enabled` | `true` | 本仓库复现默认进入无相机固定值模式；设为 `false`（或点界面“摄像头识别”）使用摄像头识别。 |
+| `communication_enabled` | `true` | 本仓库复现默认打开 CAN、接收下位机数据并允许发送。设为 `false` 时只关闭下位机通信；上位机数据仍实时计算和显示，反馈一栏显示“没有下位机”。 |
+| `fixed_command.enabled` | `false` | 本仓库复现默认使用摄像头识别；设为 `true`（或点界面“固定值发送”）进入无相机固定值模式。 |
+| `require_status_feedback` | `false` | i 这台当前只按 `0x100` 四元数校验反馈，缺 `0x101` 状态帧也允许 IMU/TX（弹速用 23 m/s 回退）。设为 `true` 则必须同时收到 0x100 和 0x101。 |
 | `auto_fire` | `false` | 保持自动发射关闭。开启通信时仍可能发送云台指令。 |
 | `record_mode` / `session_recording.enabled` | `video` / `true` | 保存诊断录像、Session 和工作台 ZIP。 |
 
@@ -78,13 +79,14 @@
    ./build/mt_auto_aim_debug
    ```
 
-   仓库默认配置会进入无相机固定值模式并显示“固定值发送”区；点右上角“摄像头识别”
-   可切到相机模式，再点“固定值发送”切回。切换按钮会改写 `fixed_command.enabled`，
-   并自动重启 `mt_auto_aim_debug`。摄像头模式的识别画面窗口标题是 `detection`。
+   仓库默认配置会进入摄像头识别模式，显示监视窗口以及标题为 `detection`/`reprojection`
+   的识别画面；点右上角“固定值发送”可切到无相机固定值模式，再点“摄像头识别”切回。
+   切换按钮会改写 `fixed_command.enabled` 并自动重启 `mt_auto_aim_debug`。
 
-6. 要实际下发 CAN（而不只是显示/画图），把 `communication_enabled` 改成 `true`，确认
-   `ip link show can0` 正常、下位机反馈有效后重启 T75。没有反馈时 `CBoard::send` 会阻止
-   写 CAN，窗口顶部会明确标“未发送”；反馈有效后实际 TX 与反馈曲线才出现。
+6. 默认已经打开 `communication_enabled`，但实际写 CAN 仍要求 `feedback_valid()` 为真。
+   确认 `ip link show can0` 正常且下位机反馈有效；没有反馈时 `CBoard::send` 会阻止写 CAN，
+   窗口顶部会明确标“未发送”，反馈有效后实际 TX 与反馈曲线才出现。当前 i 机用
+   `require_status_feedback: false`，只收到 0x100 四元数也能放行（弹速用 23 m/s 回退）。
 
    输出目录现在相对工程根：`logs/runs/<run_id>/`、`sessions/<session_id>/`、
    `auto_runs/`（需要摄像头识别的 Session 模式才写）。固定值模式不创建 Session。
@@ -144,10 +146,10 @@ Ubuntu 图形桌面可以在本工程的 `mt_auto_aim_debug` 运行时自动显�
 
 ## 运行与保存
 
-仓库默认 `fixed_command.enabled: true`、`communication_enabled: false`，所以直接运行
-`./build/mt_auto_aim_debug` 就进入无相机固定值模式（日志从 `[fixed]` 开始）。
-要从命令行走纯视觉/回放路径，先把 `fixed_command.enabled` 设为 `false`；固定模式优先于
-下面的 `--recognition-only` / `--video` 参数。
+仓库默认 `fixed_command.enabled: false`、`communication_enabled: true`，所以直接运行
+`./build/mt_auto_aim_debug` 就进入摄像头识别并允许 CAN 发送；若把 `fixed_command.enabled`
+设为 `true`，日志从 `[fixed]` 开始并进入无相机固定值模式（固定模式优先于下面的
+`--recognition-only` / `--video` 参数）。
 
     ./build/mt_auto_aim_debug
     ./build/mt_auto_aim_debug --recognition-only

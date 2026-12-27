@@ -30,6 +30,7 @@ CBoard::CBoard(const std::string & config_path)
     if (id < 0 || id > CAN_SFF_MASK) throw std::invalid_argument("CBoard requires standard CAN IDs");
   imu_timeout_ms_ = yaml["imu_timeout_ms"].as<int>(100);
   feedback_timeout_ms_ = yaml["feedback_timeout_ms"].as<int>(100);
+  require_status_feedback_ = yaml["require_status_feedback"].as<bool>(true);
   if (imu_timeout_ms_ <= 0 || feedback_timeout_ms_ <= 0)
     throw std::invalid_argument("CAN timeouts must be positive");
   auto backend = yaml["can_backend"].as<std::string>("socketcan");
@@ -93,9 +94,13 @@ Eigen::Quaterniond CBoard::imu_at(std::chrono::steady_clock::time_point timestam
 bool CBoard::feedback_valid() const
 {
   const auto now = monotonic_seconds();
-  return protocol_verified_ && rx_q_ > 0 && rx_status_ > 0 &&
-         (now - last_q_time_) * 1000 < feedback_timeout_ms_ &&
-         (now - last_status_time_) * 1000 < feedback_timeout_ms_;
+  if (!protocol_verified_ || rx_q_ == 0) return false;
+  if ((now - last_q_time_) * 1000 >= feedback_timeout_ms_) return false;
+  // Some C boards only publish the quaternion (0x100); when configured to
+  // tolerate that, use quaternion-only feedback so the IMU and TX gate still
+  // work. The default remains the original quaternion + status requirement.
+  return !require_status_feedback_ ||
+         (rx_status_ > 0 && (now - last_status_time_) * 1000 < feedback_timeout_ms_);
 }
 
 void CBoard::send(Command command) const

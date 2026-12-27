@@ -49,6 +49,7 @@ private:
   int imu_timeout_ms_ = 100, feedback_timeout_ms_ = 100;
   bool tx_enabled_ = false;
   bool protocol_verified_ = false;
+  bool require_status_feedback_ = true;
   int telemetry_port_ = 9870;
   std::atomic<uint64_t> rx_frames_{0}, rx_q_{0}, rx_status_{0}, invalid_frames_{0};
   std::atomic<double> yaw_{0}, pitch_{0}, roll_{0};
