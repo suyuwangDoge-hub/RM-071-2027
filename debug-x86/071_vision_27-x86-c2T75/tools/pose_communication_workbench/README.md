@@ -32,6 +32,18 @@ T75 在下一轮（约 2 ms）使用新值。`取当前生成值` 把当前有�
 重新初始化；当前有多个 T75 实例时拒绝切换。切到固定值发送后 `fixed_command_port` 会监听
 9872，新的固定值输入和曲线随即可用。
 
+右上角还有 **标定 参数1 参数2** 两个可选中按钮，预设数值在 `configs/calibration_presets.yaml`：
+
+- **参数1**：旧标定，相机偏角 yaw-87.85 / pitch0.28 / roll2.68 degree，重投影误差 0.1615 px。
+- **参数2**：当前新标定，相机偏角 yaw-178.13 / pitch0.88 / roll0.96 degree，重投影误差 0.0844 px。
+
+点击会改写 `configs/standard4_T75.yaml` 的 `CALIBRATION_PRESET_BEGIN/END` 块和
+`configs/calibration.yaml` 中的内参/畸变/`R_gimbal2imubody`，然后同样 SIGTERM 当前单实例
+T75 并重启（标定只在启动时载入）。两个按钮互斥，选中项由当前 YAML 的五个标定数组与预设
+逐项比对决定；如果当前值是手改的其他标定，两个按钮都不选中。和模式切换共用同一个“正在切换”
+锁，多个实例时同样拒绝。`configs/calibration_presets.yaml` 在项目根目录下按
+`--config` 同目录查找。
+
 所有角度在界面上按度显示。模块名里的 `yaw_offset`、`pitch_offset` 含义与 `tasks/auto_aim/aimer.cpp` 一致：
 `yaw = atan2(y,x) + yaw_offset`，`pitch = -(trajectory.pitch + pitch_offset)`。
 

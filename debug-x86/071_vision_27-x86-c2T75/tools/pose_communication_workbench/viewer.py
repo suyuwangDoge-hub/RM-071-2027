@@ -7,6 +7,7 @@ Edits send small JSON UDP datagrams to the local mt_auto_aim_debug process
 from __future__ import annotations
 
 import json
+import math
 import os
 import re
 import signal
@@ -31,6 +32,12 @@ GRAY, VIOLET, RED = "#6a7e97", "#8953c1", "#c84263"
 
 MODES = ("idle", "auto_aim", "small_buff", "big_buff", "outpost")
 SHOOT_MODES = ("left_shoot", "right_shoot", "both_shoot")
+CALIBRATION_KEYS = (
+    "R_gimbal2imubody", "R_camera2gimbal", "t_camera2gimbal",
+    "camera_matrix", "distort_coeffs",
+)
+CALIBRATION_BEGIN = "# ---- CALIBRATION_PRESET_BEGIN ----"
+CALIBRATION_END = "# ---- CALIBRATION_PRESET_END ----"
 
 CSS = """
 QMainWindow, QWidget#main {background:#eff4fa;}
@@ -90,6 +97,89 @@ def set_fixed_enabled_in_text(text, enabled):
     raise ValueError("config has no fixed_command.enabled field")
 
 
+def calibration_block_text(preset):
+    """Render one calibration preset into the marked block in standard4_T75.yaml."""
+    lines = [
+        f"# 当前标定参数: {preset['label']} · {preset.get('caption', '')}",
+        f"# 相机同理想情况的偏角: {preset.get('angle_note', '')}",
+        f"# 重投影误差: {preset.get('reprojection_note', '')}",
+    ]
+    for key in CALIBRATION_KEYS:
+        lines.append(f"{key}: " + json.dumps(list(preset[key]), ensure_ascii=False))
+    return "\n".join(lines) + "\n"
+
+
+def set_calibration_in_text(text, preset):
+    """Replace only the marked calibration block, preserving all other YAML."""
+    start = text.find(CALIBRATION_BEGIN)
+    end = text.find(CALIBRATION_END, start + 1) if start >= 0 else -1
+    if start < 0 or end < 0:
+        raise ValueError("config has no CALIBRATION_PRESET block")
+    start_next = text.find("\n", start)
+    end_line = text.rfind("\n", 0, end) + 1
+    if start_next < 0 or end_line <= start_next:
+        raise ValueError("config has an invalid CALIBRATION_PRESET block")
+    return text[:start_next + 1] + calibration_block_text(preset) + text[end_line:]
+
+
+def set_pnp_calibration_in_text(text, preset):
+    """Update camera_matrix / distort / R_gimbal in configs/calibration.yaml only."""
+    for key in ("R_gimbal2imubody", "camera_matrix", "distort_coeffs"):
+        pattern = re.compile(rf"^(?P<key>{re.escape(key)}\s*:\s*).*$", re.M)
+        new_text, count = pattern.subn(
+            lambda match, k=key: match.group(1) + json.dumps(list(preset[k])),
+            text, count=1)
+        if count != 1:
+            raise ValueError(f"calibration.yaml has no active {key} field")
+        text = new_text
+    text, count = re.subn(
+        r"(?m)^# 重投影误差:.*$", "# 重投影误差: " + str(preset.get("reprojection_note", "")),
+        text, count=1)
+    if count != 1:
+        raise ValueError("calibration.yaml has no 重投影误差 comment")
+    return text
+
+
+def load_calibration_presets(path):
+    """Load the two named presets; missing/invalid file just means no buttons."""
+    try:
+        import yaml
+        raw = yaml.safe_load(Path(path).read_text(encoding="utf-8")) or {}
+    except Exception:
+        return {}
+    if not isinstance(raw, dict):
+        return {}
+    presets = {}
+    for preset_id, preset in raw.items():
+        if not isinstance(preset, dict) or not preset.get("label"):
+            continue
+        if not all(isinstance(preset.get(key), list) for key in CALIBRATION_KEYS):
+            continue
+        presets[str(preset_id)] = preset
+    return presets
+
+
+def matching_calibration_id(config, presets):
+    for preset_id, preset in presets.items():
+        match = True
+        for key in CALIBRATION_KEYS:
+            got, want = config.get(key), preset.get(key)
+            if not isinstance(got, list) or len(got) != len(want):
+                match = False
+                break
+            try:
+                if not all(math.isclose(float(a), float(b), rel_tol=1e-9, abs_tol=1e-12)
+                           for a, b in zip(got, want)):
+                    match = False
+                    break
+            except (TypeError, ValueError):
+                match = False
+                break
+        if match:
+            return preset_id
+    return None
+
+
 class LiveTrend(Trend):
     """Trend with a continuously moving time axis for the live monitor."""
 
@@ -131,12 +221,22 @@ class Workbench(QMainWindow):
             "horizon_distance_m": float(fixed.get("horizon_distance_m", 0.0)),
         }
         self.fixed_port = int(self.cfg.get("fixed_command_port", 9872))
+        preset_path = Path(self.cfg["path"]).with_name("calibration_presets.yaml")
+        self.calibration_presets = load_calibration_presets(preset_path)
+        try:
+            import yaml
+            active_config = yaml.safe_load(Path(self.cfg["path"]).read_text(encoding="utf-8"))
+        except Exception:
+            active_config = {}
+        self.calibration_id = matching_calibration_id(active_config, self.calibration_presets)
+        self.parameter_buttons = {}
         self.trend_rows = deque(maxlen=650)
         self.switching = False
         self._switch_result = None
         self._child = None
         self._mode_thread = None
         self._sync_mode_buttons = True
+        self._switch_label = ""
         self.build()
         for receiver in self.receivers:
             receiver.start()
@@ -165,6 +265,19 @@ class Workbench(QMainWindow):
         self.mode = label("实时监视", GREEN)
         head.addWidget(self.mode)
         head.addStretch()
+        if self.calibration_presets:
+            head.addWidget(label("标定", GRAY))
+            for preset_id, preset in self.calibration_presets.items():
+                button = QPushButton(preset["label"])
+                button.setCheckable(True)
+                button.setToolTip(
+                    f"{preset.get('caption', '')} · 偏角 {preset.get('angle_note', '')}"
+                    f" · 重投影 {preset.get('reprojection_note', '')}")
+                button.clicked.connect(
+                    lambda *_, pid=preset_id: self.request_calibration(pid))
+                head.addWidget(button)
+                self.parameter_buttons[preset_id] = button
+            self._refresh_calibration_buttons()
         head.addWidget(label("模式", GRAY))
         self.camera_mode_btn = QPushButton("摄像头识别")
         self.camera_mode_btn.setCheckable(True)
@@ -369,10 +482,13 @@ class Workbench(QMainWindow):
             if result[0] == "error":
                 self.switch_note.setText("切换失败：" + result[1])
                 self._sync_mode_buttons = True
+                self._refresh_calibration_buttons()
             else:
-                mode_name = "固定值发送" if result[1] else "摄像头识别"
+                label = self._switch_label or (
+                    "固定值发送" if result[1] else "摄像头识别")
                 self.switch_note.setText(
-                    f"已启动{mode_name} T75（PID {result[2]}），等待监视服务刷新…")
+                    f"已启动{label} T75（PID {result[2]}），等待监视服务刷新…")
+            self._switch_label = ""
         if self._child is not None:
             self._child.poll()
 
@@ -417,6 +533,7 @@ class Workbench(QMainWindow):
         self._sync_mode_buttons = True
         self.fixed_mode_btn.setChecked(bool(self.fixed_values["enabled"]))
         self.camera_mode_btn.setChecked(not bool(self.fixed_values["enabled"]))
+        self._refresh_calibration_buttons()
         self.project_ports = set()
         self.project_since = time.monotonic_ns()
         self.filtered = 0
@@ -512,19 +629,44 @@ class Workbench(QMainWindow):
             return True
         return True
 
-    def request_mode(self, fixed):
-        """Switch camera recognition <-> fixed command from the monitor buttons."""
+    def _switch_allowed(self):
         if self.switching:
-            self.switch_note.setText("模式切换进行中，请等待旧进程退出…")
-            return
+            self.switch_note.setText("切换进行中，请等待旧进程退出…")
+            return False
         child_running = self._child is not None and self._child.poll() is None
         watcher_saw_child = child_running and any(
             run.pid == self._child.pid for run in self.project_runs)
         if child_running and not watcher_saw_child:
             self.switch_note.setText("T75 正在运行，请稍候让监视服务识别新进程")
-            return
+            return False
         if len(self.project_runs) > 1:
             self.switch_note.setText("检测到多个 T75 实例，无法自动切换；请先停掉多余实例")
+            return False
+        return True
+
+    def _start_switch(self, fixed, label):
+        pids = [run.pid for run in self.project_runs if self._pid_alive(run.pid)]
+        self.switching = True
+        self._sync_mode_buttons = False
+        self._switch_result = None
+        self._switch_label = label
+        self.switch_note.setText(f"正在切换到{label}…（先停当前 T75，再重新启动）")
+        self._mode_thread = threading.Thread(
+            target=self._switch_worker, args=(bool(fixed), pids), daemon=True)
+        self._mode_thread.start()
+
+    def _refresh_mode_buttons(self):
+        self.fixed_mode_btn.setChecked(bool(self.fixed_values["enabled"]))
+        self.camera_mode_btn.setChecked(not bool(self.fixed_values["enabled"]))
+
+    def _refresh_calibration_buttons(self):
+        for preset_id, button in self.parameter_buttons.items():
+            button.setChecked(preset_id == self.calibration_id)
+
+    def request_mode(self, fixed):
+        """Switch camera recognition <-> fixed command from the monitor buttons."""
+        if not self._switch_allowed():
+            self._refresh_mode_buttons()
             return
         path = Path(self.cfg["path"])
         try:
@@ -539,15 +681,38 @@ class Workbench(QMainWindow):
         self.fixed_values["enabled"] = bool(fixed)
         self.fixed_mode_btn.setChecked(bool(fixed))
         self.camera_mode_btn.setChecked(not bool(fixed))
-        pids = [run.pid for run in self.project_runs if self._pid_alive(run.pid)]
-        self.switching = True
-        self._sync_mode_buttons = False
-        self._switch_result = None
-        target = "固定值发送" if fixed else "摄像头识别"
-        self.switch_note.setText(f"正在切换到{target}…（先停当前 T75，再重新启动）")
-        self._mode_thread = threading.Thread(
-            target=self._switch_worker, args=(bool(fixed), pids), daemon=True)
-        self._mode_thread.start()
+        self._start_switch(bool(fixed), "固定值发送" if fixed else "摄像头识别")
+
+    def request_calibration(self, parameter_id):
+        """Switch the parameter1/parameter2 calibration preset and restart T75."""
+        self._refresh_calibration_buttons()
+        if parameter_id == self.calibration_id:
+            return
+        preset = self.calibration_presets.get(parameter_id)
+        if preset is None:
+            self.switch_note.setText(f"找不到标定参数 {parameter_id}")
+            return
+        if not self._switch_allowed():
+            return
+        path = Path(self.cfg["path"])
+        pnp_path = path.with_name("calibration.yaml")
+        try:
+            text = path.read_text(encoding="utf-8")
+            new_text = set_calibration_in_text(text, preset)
+            pnp_text = pnp_path.read_text(encoding="utf-8")
+            new_pnp_text = set_pnp_calibration_in_text(pnp_text, preset)
+            if new_text != text:
+                path.write_text(new_text, encoding="utf-8")
+            if new_pnp_text != pnp_text:
+                pnp_path.write_text(new_pnp_text, encoding="utf-8")
+        except (OSError, ValueError, KeyError) as exc:
+            self._refresh_calibration_buttons()
+            self.switch_note.setText(f"修改标定参数失败:{exc}")
+            return
+        self.calibration_id = parameter_id
+        self._refresh_calibration_buttons()
+        self._start_switch(
+            bool(self.fixed_values["enabled"]), "标定" + str(preset["label"]))
 
     def _switch_worker(self, fixed, pids):
         try:

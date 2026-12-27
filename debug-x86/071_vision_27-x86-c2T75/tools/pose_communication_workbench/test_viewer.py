@@ -2,16 +2,22 @@
 import json
 import math
 import os
+import shutil
 import tempfile
 import time
 import unittest
+import yaml
 from pathlib import Path
 from unittest.mock import Mock
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 try:
     from PyQt5.QtWidgets import QApplication
-    from viewer import Workbench, set_fixed_enabled_in_text
+    from viewer import (
+        CALIBRATION_KEYS, Workbench, matching_calibration_id,
+        set_calibration_in_text, set_fixed_enabled_in_text,
+        set_pnp_calibration_in_text,
+    )
 except ImportError:
     QApplication = None
 
@@ -161,6 +167,57 @@ class ViewerTests(unittest.TestCase):
         self.assertIn("  control: true\n", changed)
         self.assertIn("next_section: 1\n", changed)
         self.assertEqual(set_fixed_enabled_in_text(changed, False), text)
+
+    def test_calibration_param_buttons_write_presets_and_restart(self):
+        root = Path(__file__).resolve().parents[2]
+        with tempfile.TemporaryDirectory() as folder:
+            folder = Path(folder)
+            for name in ("standard4_T75.yaml", "calibration.yaml",
+                         "calibration_presets.yaml"):
+                shutil.copy2(root / "configs" / name, folder / name)
+            cfg = dict(self.cfg)
+            cfg["path"] = str(folder / "standard4_T75.yaml")
+            w = Workbench(cfg, folder, LatestQueue(), [])
+            self.addCleanup(w.close)
+            original = yaml.safe_load(
+                (folder / "standard4_T75.yaml").read_text(encoding="utf-8"))
+            self.assertEqual(w.calibration_id, "parameter2")
+            self.assertTrue(w.parameter_buttons["parameter2"].isChecked())
+            w._start_switch = Mock()
+
+            # Real button click -> writes parameter1 block/pnp and requests restart.
+            w.parameter_buttons["parameter1"].click()
+            w._start_switch.assert_called_once_with(True, "标定参数1")
+            self.assertEqual(w.calibration_id, "parameter1")
+            self.assertTrue(w.parameter_buttons["parameter1"].isChecked())
+            changed = yaml.safe_load(
+                (folder / "standard4_T75.yaml").read_text(encoding="utf-8"))
+            self.assertEqual(matching_calibration_id(changed, w.calibration_presets),
+                             "parameter1")
+            for key in original:
+                if key not in CALIBRATION_KEYS:
+                    self.assertEqual(original[key], changed[key], key)
+            self.assertEqual(changed["camera_matrix"],
+                             w.calibration_presets["parameter1"]["camera_matrix"])
+            pnp = yaml.safe_load(
+                (folder / "calibration.yaml").read_text(encoding="utf-8"))
+            self.assertEqual(pnp["camera_matrix"],
+                             w.calibration_presets["parameter1"]["camera_matrix"])
+
+            # And back to parameter2.
+            w.parameter_buttons["parameter2"].click()
+            self.assertEqual(w._start_switch.call_count, 2)
+            self.assertEqual(w.calibration_id, "parameter2")
+            back = yaml.safe_load(
+                (folder / "standard4_T75.yaml").read_text(encoding="utf-8"))
+            self.assertEqual(back, original)
+
+            # Helpers do not touch comment-only alternative calibration blocks.
+            text = "x: 1\nR_gimbal2imubody: [1]\n"
+            with self.assertRaises(ValueError):
+                set_calibration_in_text(text, w.calibration_presets["parameter1"])
+            with self.assertRaises(ValueError):
+                set_pnp_calibration_in_text(text, w.calibration_presets["parameter1"])
 
     def test_project_restart_drops_previous_udp_state(self):
         w = self.w

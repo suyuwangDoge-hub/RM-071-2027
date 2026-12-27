@@ -73,6 +73,13 @@ CAN ID 取 `send_canid`，DLC=8。yaw/pitch 输入是度，按 `deg/57.3` 转 ra
   不放在这个路径时桌面联动不会自动打开，但手动运行 `pose_communication_workbench.py`
   仍可用。
 
+### 标定参数1 / 参数2
+
+- 新增 `configs/calibration_presets.yaml`，保存旧标定（参数1）和新标定（参数2）的
+  五组数组。窗口右上角增加“标定 参数1 参数2”按钮；点击会改写 `standard4_T75.yaml` 的
+  `CALIBRATION_PRESET_BEGIN/END` 块和 `calibration.yaml` 的 PnP 内参，再走已有的
+  SIGTERM→重启流程让新标定生效。非标定配置字段不动；当前值只能匹配到某个预设时该按钮选中。
+
 ## 未改 / 限制
 
 - 未改 YOLO 模型、置信度 0.75、PnP、EKF 数学参数；未改 `auto_fire: false`。
