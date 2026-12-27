@@ -171,7 +171,7 @@ Ubuntu 图形桌面可以在本工程的 `mt_auto_aim_debug` 运行时自动显�
 2. 点“结束录制”。窗口发 `{"action":"stop"}`；T75 完成写盘后窗口运行
    `tools/check_session.py` 和 `tools/session_to_package.py`，生成
    `auto_runs/AutoTuning_<session_id>.zip`。**窗口会显示这次生成的 zip 文件名**。
-3. zip 会自动被本机（Windows）的 `i_recordings_watcher.py` 同步到 `D:\RM\debug` 根目录。
+3. zip 会自动被本机（Windows）的 `tools/pose_communication_workbench/i_recordings_watcher.py` 同步到 `D:\RM\debug` 根目录（仓库内也带 `i_recordings_watcher.vbs` 启动样例；它是本机当前登录脚本的副本，迁移时需改其中的路径）。
    该 watcher 通过 SSH/SFTP 轮询 i 的 `auto_runs`，文件大小连续两次一致才下载，并用 `.part`
    临时文件原子改名；Windows 登录时由 Startup 目录里的 VBS 自动启动。它只复制 zip，不读取
    或改写录制数据。
