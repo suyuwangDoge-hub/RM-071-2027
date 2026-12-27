@@ -915,10 +915,11 @@ json run_following(const std::string & config_path, tools::Exiter & exiter,
       "[control] communication disabled; upper-side computation only (no CAN TX)");
   }
 
+  const YAML::Node session_config = YAML::LoadFile(config_path);
   std::unique_ptr<LiveRecordingServer> recording_control;
   if (manual_session_start) {
     try {
-      const int port = YAML::LoadFile(config_path)["recording_control_port"].as<int>(9874);
+      const int port = session_config["recording_control_port"].as<int>(9874);
       recording_control = std::make_unique<LiveRecordingServer>(port);
     } catch (const std::exception & error) {
       tools::logger()->warn("[recording] control server unavailable: {}", error.what());
@@ -1017,7 +1018,7 @@ json run_following(const std::string & config_path, tools::Exiter & exiter,
           try {
             auto options = session_start_options;
             options.enabled = true;
-            session_recorder.start(config_path, yaml, options);
+            session_recorder.start(config_path, session_config, options);
             if (session_recorder.recording_active())
               tools::logger()->info(
                 "[recording] session started from UI: {}", session_recorder.session_id());
