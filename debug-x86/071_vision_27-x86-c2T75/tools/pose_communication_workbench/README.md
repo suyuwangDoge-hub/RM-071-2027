@@ -41,7 +41,7 @@ T75 在下一轮（约 2 ms）使用新值。`取当前生成值` 把当前有�
 - 每个预设还包含调参字段 `exposure_ms`、`gain`、`min_confidence`、`score_threshold`、
   `nms_threshold`、`use_traditional`、`use_roi`。**参数2** 使用 2026-12-28 i 机
   `AutoTuning_20261228_024740` 最优值：`exposure_ms=12.5`、`gain=16.908899307250977`、
-  `min_confidence=0.8`、`score_threshold=0.2`、`nms_threshold=0.3`、
+  `min_confidence=0.75`（保持原值）、`score_threshold=0.2`、`nms_threshold=0.3`、
   `use_traditional=false`、`use_roi=false`。**参数1** 保留修改前基线（10 ms / 6 / 0.75 /
   score 0.7 / nms 0.3）。
 

@@ -6,7 +6,8 @@ yolo_config: configs/auto_yolo.yaml
 # 2026-12-28 扩大曝光搜索范围：上一轮（AutoTuning_20261228_024740）的最佳值落在
 # exposure_us=12500 的上边界（gain=16.91dB），说明简单网格没有覆盖更高曝光。
 # 相机 MVS 读数：exposure_us=15..9999723，gain_db=0..17.0166。
-# 保留上一轮全部 7 档曝光，再加上 20/30/40/80 ms；增益和两档 min_confidence 不变。
+# 保留上一轮全部 7 档曝光，再加上 20/30/40/80 ms；增益 8 档不变；
+# min_confidence 按用户要求固定为 0.75，不再参与寻参（原来扫 0.8/0.85）。
 # 曝光 >33.3ms 时 30fps 请求可能无法保持，工具会记录实际 fps，结果看实际采集表现。
 exposure_us: [2500, 3750, 5000, 6250, 7500, 10000, 12500, 20000, 30000, 40000, 80000]
 gain_db: [0, 4, 8, 10, 12, 14, 16, 16.9]
@@ -30,8 +31,8 @@ pnp_enabled: true
 pnp_calibration: configs/calibration.yaml
 pnp_max_error_px: 5.0
 
-# 阈值只保留工作区附近两档（0.8/0.85），减少实验数。
-min_confidence: [0.8, 0.85]
+# 按用户要求最低置信度固定 0.75：不扫 min_confidence，88 段采集 × 1 = 88 组实验。
+min_confidence: [0.75]
 min_confidence_fine: []
 
 # 已验证 use_traditional 只改角点精度、不改检出数量（24/27 行角点不同），
