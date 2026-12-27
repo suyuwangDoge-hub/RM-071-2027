@@ -130,7 +130,7 @@ roll2.68 degree，重投影误差 0.1615 px），**参数2** 是 2026-12-27 起�
 （yaw-178.13 / pitch0.88 / roll0.96 degree，重投影误差 0.0844 px）。点击按钮会改写
 `configs/standard4_T75.yaml` 的标定块及 `yaw_offset`/`pitch_offset`，同时更新
 `configs/calibration.yaml` 的相机内参和 R_gimbal2imubody，然后重启 T75（标定只在启动时读入）。
-**参数1** 的补偿角是 Yaw `-2.0` / Pitch `0.0`，**参数2** 是 Yaw `-177.5` / Pitch `0.0`。
+**参数1** 的补偿角是 Yaw `-2.0` / Pitch `0.0`，**参数2** 是 Yaw `-178.0` / Pitch `0.4`。
 启动后按钮选中项按当前 YAML 的五项标定数组和这两项补偿角自动匹配，参数1 或 参数2 之外的
 手改值两个按钮都不选中。
 

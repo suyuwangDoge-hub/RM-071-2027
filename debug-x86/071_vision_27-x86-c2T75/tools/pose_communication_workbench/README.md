@@ -37,7 +37,7 @@ T75 在下一轮（约 2 ms）使用新值。`取当前生成值` 把当前有�
 - **参数1**：旧标定，相机偏角 yaw-87.85 / pitch0.28 / roll2.68 degree，重投影误差 0.1615 px；
   `yaw_offset=-2.0°`、`pitch_offset=0.0°`。
 - **参数2**：当前新标定，相机偏角 yaw-178.13 / pitch0.88 / roll0.96 degree，重投影误差 0.0844 px；
-  `yaw_offset=-177.5°`、`pitch_offset=0.0°`。
+  `yaw_offset=-178.0°`、`pitch_offset=0.4°`。
 
 点击会改写 `configs/standard4_T75.yaml` 的 `CALIBRATION_PRESET_BEGIN/END` 块及
 `yaw_offset`/`pitch_offset`，并更新 `configs/calibration.yaml` 中的内参/畸变/
@@ -59,9 +59,6 @@ systemctl --user enable --now "$PWD/tools/pose_communication_workbench/t75-pose-
 # 只显示或置前窗口（不会启动视觉程序）
 systemctl --user reload t75-pose-watch.service
 systemctl --user status t75-pose-watch.service --no-pager
-
-`t75-pose-watch.service` 带 `KillMode=process`：重启/重载监视窗口不会结束由窗口按钮启动的 T75；需要加载新 C++ 时可单独重启 T75。
-
 journalctl --user -u t75-pose-watch.service -n 20 --no-pager
 ```
 

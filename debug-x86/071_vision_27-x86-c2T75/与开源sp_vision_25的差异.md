@@ -76,8 +76,8 @@ CAN ID 取 `send_canid`，DLC=8。yaw/pitch 输入是度，按 `deg/57.3` 转 ra
 ### 标定参数1 / 参数2
 
 - 新增 `configs/calibration_presets.yaml`，保存旧标定（参数1）和新标定（参数2）的
-  五组数组及补偿角（参数1: yaw_offset=-2.0/pitch_offset=0.0；参数2: yaw_offset=-177.5/
-  pitch_offset=0.0）。窗口右上角增加“标定 参数1 参数2”按钮；点击会改写 `standard4_T75.yaml`
+  五组数组及补偿角（参数1: yaw_offset=-2.0/pitch_offset=0.0；参数2: yaw_offset=-178.0/
+  pitch_offset=0.4）。窗口右上角增加“标定 参数1 参数2”按钮；点击会改写 `standard4_T75.yaml`
   的 `CALIBRATION_PRESET_BEGIN/END` 块、`yaw_offset`/`pitch_offset` 和 `calibration.yaml`
   的 PnP 内参，再走已有的 SIGTERM→重启流程让新标定生效。非标定配置字段不动；当前值只能
   匹配到某个预设时该按钮选中。
