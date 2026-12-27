@@ -247,6 +247,77 @@ private:
   std::thread thread_;
 };
 
+// Live "开始录制 / 结束录制" from the desktop monitor. The socket thread only
+// queues an integer; all SessionRecorder operations happen on the main thread.
+class LiveRecordingServer
+{
+public:
+  explicit LiveRecordingServer(int port)
+  {
+    if (port <= 0 || port > 65535)
+      throw std::invalid_argument("recording_control_port must be 1..65535");
+    socket_ = ::socket(AF_INET, SOCK_DGRAM, 0);
+    if (socket_ < 0) throw std::runtime_error("Cannot create recording-control UDP socket");
+    sockaddr_in address{};
+    address.sin_family = AF_INET;
+    address.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+    address.sin_port = htons(static_cast<uint16_t>(port));
+    if (::bind(socket_, reinterpret_cast<sockaddr *>(&address), sizeof(address)) != 0) {
+      const int error = errno;
+      ::close(socket_);
+      socket_ = -1;
+      throw std::runtime_error(
+        "Cannot bind recording-control UDP 127.0.0.1:" + std::to_string(port) + ": " +
+        std::strerror(error));
+    }
+    timeval timeout{};
+    timeout.tv_sec = 0;
+    timeout.tv_usec = 200000;
+    ::setsockopt(socket_, SOL_SOCKET, SO_RCVTIMEO, &timeout, sizeof(timeout));
+    thread_ = std::thread([this] { run(); });
+    tools::logger()->info("[recording] control UDP on 127.0.0.1:{}", port);
+  }
+
+  ~LiveRecordingServer()
+  {
+    stop_ = true;
+    if (thread_.joinable()) thread_.join();
+    if (socket_ >= 0) ::close(socket_);
+  }
+
+  int take_request() { return request_.exchange(0); }
+
+private:
+  void run()
+  {
+    std::array<char, 512> buffer{};
+    while (!stop_) {
+      const auto received = ::recv(socket_, buffer.data(), buffer.size() - 1, 0);
+      if (received <= 0) continue;
+      try {
+        const auto message = json::parse(
+          std::string(buffer.data(), static_cast<std::size_t>(received)));
+        const auto action = message.at("action").get<std::string>();
+        if (action == "start") {
+          request_.store(1);
+        } else if (action == "stop") {
+          request_.store(2);
+        } else {
+          throw std::invalid_argument("action must be start or stop");
+        }
+        tools::logger()->info("[recording] UI request: {}", action);
+      } catch (const std::exception & error) {
+        tools::logger()->warn("[recording] rejected control packet: {}", error.what());
+      }
+    }
+  }
+
+  int socket_ = -1;
+  std::atomic<int> request_{0};
+  std::atomic<bool> stop_{false};
+  std::thread thread_;
+};
+
 std::string read_text(const fs::path & path)
 {
   std::ifstream input(path, std::ios::binary);
@@ -431,8 +502,9 @@ void trim_candidates(json & diagnostics, int candidate_limit)
 }
 
 json run_following(const std::string &, tools::Exiter &, tools::Recorder &,
-                   tools::SessionRecorder &, const std::string &, steady_clock::time_point, int,
-                   const std::string &, bool, bool, int, int, bool);
+                    tools::SessionRecorder &, const std::string &, steady_clock::time_point, int,
+                    const std::string &, bool, bool, int, int, bool,
+                    const tools::SessionRecorder::Options &, bool);
 
 // Vision-free fixed command path. The YAML block supplies every field of
 // io::Command; CBoard::send uses the same CAN encoding as the normal pipeline.
@@ -586,9 +658,14 @@ int recognition_run(const std::string & config_path, cv::CommandLineParser & cli
     tools::logger()->error("[recording] invalid session_recording config: {}", error.what());
     session_options.enabled = false;
   }
-  tools::SessionRecorder session_recorder(config_path, yaml, session_options);
-  tools::logger()->info("Session recording: enabled={} session={}", session_recorder.recording_enabled(),
-                        session_recorder.session_id());
+  const bool manual_session_start = yaml["session_recording"] &&
+    yaml["session_recording"]["manual_start"].as<bool>(false);
+  auto initial_session_options = session_options;
+  if (manual_session_start) initial_session_options.enabled = false;
+  tools::SessionRecorder session_recorder(config_path, yaml, initial_session_options);
+  tools::logger()->info(
+    "Session recording: enabled={} manual_start={} session={}",
+    session_recorder.recording_enabled(), manual_session_start, session_recorder.session_id());
   const bool headless = cli.has("headless") ? cli.get<bool>("headless") :
                         yaml["recognition_headless"].as<bool>(false);
   const int max_frames = cli.get<int>("frames");
@@ -685,7 +762,8 @@ int recognition_run(const std::string & config_path, cv::CommandLineParser & cli
   try {
     extra.update(run_following(frozen_config.string(), exiter, recorder, session_recorder, run_id,
                                run_start, max_frames, video_path, control_allowed, headless,
-                               candidate_limit, infer_requests, dt_gap_reset_enabled));
+                               candidate_limit, infer_requests, dt_gap_reset_enabled,
+                               session_options, manual_session_start));
   extra["candidate_mode"] = candidate_mode;
   } catch (const std::exception & e) {
     finish_state = "exception";
@@ -701,6 +779,7 @@ int recognition_run(const std::string & config_path, cv::CommandLineParser & cli
   const std::string stop_reason = stop_signal == SIGINT ? "SIGINT" :
     (stop_signal == SIGTERM ? "SIGTERM" : extra.value("stop_reason", std::string("normal_completion")));
   extra["stop_reason"] = stop_reason;
+  const bool session_was_active = session_recorder.recording_active();
   const auto finalization_start = steady_clock::now();
   json recording_status;
   log_shutdown_step("recorder_finish", finalization_start,
@@ -714,8 +793,8 @@ int recognition_run(const std::string & config_path, cv::CommandLineParser & cli
                         session_result.dump());
   int package_rc = -1;
   int check_rc = -1;
-  const bool package_requested = session_recorder.recording_enabled() && stop_signal != SIGTERM;
-  if (session_recorder.recording_enabled()) {
+  const bool package_requested = session_was_active && stop_signal != SIGTERM;
+  if (session_was_active) {
     const std::string session_dir = session_recorder.directory();
     const std::string check_cmd = "python3 tools/check_session.py " + shell_quote(session_dir);
     log_shutdown_step("session_consistency_check", finalization_start,
@@ -768,7 +847,7 @@ int recognition_run(const std::string & config_path, cv::CommandLineParser & cli
                         extra.value("processed_frames", 0));
   const bool shutdown_ok = extra.value("shutdown_complete", false) && failure.empty();
   const bool session_init_ok = !session_result.contains("initialization_error");
-  const bool session_complete = !session_recorder.recording_enabled() ||
+  const bool session_complete = !session_was_active ||
     (session_result.is_object() && !session_result.contains("status_write_error") &&
      session_result.contains("recording") && session_result["recording"].is_object() &&
      session_result["recording"].value("complete", false) && check_rc == 0);
@@ -797,7 +876,9 @@ json run_following(const std::string & config_path, tools::Exiter & exiter,
                    tools::Recorder & recorder, tools::SessionRecorder & session_recorder,
                    const std::string & run_id, steady_clock::time_point run_start, int max_frames,
                    const std::string & video_path, bool control_allowed, bool headless,
-                   int candidate_limit, int infer_requests, bool dt_gap_reset_enabled)
+                   int candidate_limit, int infer_requests, bool dt_gap_reset_enabled,
+                   const tools::SessionRecorder::Options & session_start_options,
+                   bool manual_session_start)
 {
   std::optional<tools::Plotter> plotter;
 
@@ -832,6 +913,16 @@ json run_following(const std::string & config_path, tools::Exiter & exiter,
   } else if (control_allowed) {
     tools::logger()->info(
       "[control] communication disabled; upper-side computation only (no CAN TX)");
+  }
+
+  std::unique_ptr<LiveRecordingServer> recording_control;
+  if (manual_session_start) {
+    try {
+      const int port = YAML::LoadFile(config_path)["recording_control_port"].as<int>(9874);
+      recording_control = std::make_unique<LiveRecordingServer>(port);
+    } catch (const std::exception & error) {
+      tools::logger()->warn("[recording] control server unavailable: {}", error.what());
+    }
   }
 
   auto_aim::multithread::MultiThreadDetector detector(config_path, !headless, infer_requests);
@@ -917,6 +1008,42 @@ json run_following(const std::string & config_path, tools::Exiter & exiter,
   try {
   while (true) {
     if (exiter.exit()) { stop_reason = "signal"; break; }
+    if (recording_control) {
+      const int request = recording_control->take_request();
+      if (request == 1) {
+        if (session_recorder.recording_active()) {
+          tools::logger()->warn("[recording] start ignored: a session is already active");
+        } else {
+          try {
+            auto options = session_start_options;
+            options.enabled = true;
+            session_recorder.start(config_path, yaml, options);
+            if (session_recorder.recording_active())
+              tools::logger()->info(
+                "[recording] session started from UI: {}", session_recorder.session_id());
+            else
+              tools::logger()->error(
+                "[recording] start failed: {}", session_recorder.initialization_error());
+          } catch (const std::exception & error) {
+            tools::logger()->error("[recording] start failed: {}", error.what());
+          }
+        }
+      } else if (request == 2) {
+        if (!session_recorder.recording_active()) {
+          tools::logger()->warn("[recording] stop ignored: no active session");
+        } else {
+          const std::string sid = session_recorder.session_id();
+          try {
+            const auto result = session_recorder.finish(
+              "interrupted", json{{"run_id", run_id}, {"stop_reason", "ui_stop"}});
+            tools::logger()->info(
+              "[recording] session {} stopped from UI: {}", sid, result.dump());
+          } catch (const std::exception & error) {
+            tools::logger()->error("[recording] stop failed: {}", error.what());
+          }
+        }
+      }
+    }
     if (max_frames > 0 && processed >= static_cast<uint64_t>(max_frames)) {
       stop_reason = "frame_limit";
       break;
@@ -1014,6 +1141,7 @@ json run_following(const std::string & config_path, tools::Exiter & exiter,
 
     // 装甲板原始观测数据
     data["armor_num"] = armors.size();
+    data["debug"]["recording_active"] = session_recorder.recording_active();
     data["debug"]["detected_armor_count"] = armors.size();
     data["debug"]["target_valid"] = !targets.empty();
     data["debug"]["target_valid_semantics"] = "tracker_output_present_legacy";
@@ -1298,7 +1426,7 @@ json run_following(const std::string & config_path, tools::Exiter & exiter,
     } else logged["command_snapshot"]=nullptr;
 
     // 工作台 Session：每帧写 vision.jsonl / frames.csv / 视频（含上面算好的 pnp 块）。
-    if (session_recorder.recording_enabled()) {
+    if (session_recorder.recording_active()) {
       json session_frame = logged;
       session_frame["image"] = {{"width", img.cols}, {"height", img.rows},
                                 {"channels", img.channels()}, {"encoding", "BGR8"},

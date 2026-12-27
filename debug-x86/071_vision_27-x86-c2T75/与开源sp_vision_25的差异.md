@@ -82,6 +82,18 @@ CAN ID 取 `send_canid`，DLC=8。yaw/pitch 输入是度，按 `deg/57.3` 转 ra
   的 PnP 内参，再走已有的 SIGTERM→重启流程让新标定生效。非标定配置字段不动；当前值只能
   匹配到某个预设时该按钮选中。
 
+### 窗口手动录制 / 校验打包 / 本机回传
+
+- `SessionRecorder` 增加 `recording_active()`/`start()`；`mt_auto_aim_debug` 新增
+  `recording_control_port: 9874` 回环 UDP，可收到窗口 `{"action":"start"|"stop"}` 后在同一进程
+  开始/结束 Session。`session_recording.manual_start: true` 时启动不自动录；`recording_active`
+  经 `vision/debug` 回传。`session_was_active` 用于退出时判断是否还活动，防止 UI 已 stop
+  的 Session 在退出时重复打包。
+- 窗口新增“开始录制 / 结束录制”按钮：结束由窗口后台跑 `check_session.py` 和
+  `session_to_package.py --out auto_runs`，显示 `AutoTuning_<session_id>.zip` 文件名。
+- 本机 Windows 的 `i_recordings_watcher.py`（登录自启动）通过 SSH/SFTP 把新生成的 zip
+  从 i 的 `auto_runs` 自动同步到 `D:\RM\debug`（大小稳定后 `.part` 原子改名）。
+
 ## 未改 / 限制
 
 - 未改 YOLO 模型、置信度 0.75、PnP、EKF 数学参数；未改 `auto_fire: false`。

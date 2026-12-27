@@ -59,6 +59,14 @@ class Tests(unittest.TestCase):
         self.assertIsNone(preview(CFG, (1,1))["preview_yaw_deg"])
         self.assertEqual(difference((179,2),(-179,3)), (-2, -1))
 
+    def test_recording_active_copies_from_debug_packet(self):
+        self.packet("vision/debug command_valid=0,cmd_yaw_rad=0,cmd_pitch_rad=0,"
+                    "recording_active=1")
+        self.assertIs(self.m.snapshot(NS)["recording_active"], True)
+        self.packet("vision/debug command_valid=0,cmd_yaw_rad=0,cmd_pitch_rad=0,"
+                    "recording_active=0", 40)
+        self.assertIs(self.m.snapshot(NS + 40_000_000)["recording_active"], False)
+
     def test_project_restart(self):
         self.packet("vision/debug command_valid=1,cmd_yaw_rad=0.2,cmd_pitch_rad=0.1")
         self.packet("project/tx valid=1,control=1,yaw=0.1,pitch=0,age_ms=2")

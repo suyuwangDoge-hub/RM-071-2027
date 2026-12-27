@@ -1,7 +1,7 @@
 # 071 · T75 实时姿态通信监视
 
-只显示 `mt_auto_aim_debug` 正在发生的实时数据，不提供离线视频、历史回放或录制界面。
-窗口独立于视觉程序；关闭窗口不会停止 `mt_auto_aim_debug`。
+显示 `mt_auto_aim_debug` 正在发生的实时数据，不提供离线视频或历史回放；提供窗口按钮控制
+Session 录制（视频 + 参数）。窗口独立于视觉程序；关闭窗口不会停止 `mt_auto_aim_debug`。
 
 ## 窗口显示什么
 
@@ -109,6 +109,24 @@ python3 tools/pose_communication_workbench/pose_communication_workbench.py \
 Aimer 的 fallback（<14 m/s 时按 23 m/s）；这些只是上位机可用数据，不代表实测姿态。
 `recognition_only: true`、`--recognition-only` 或 `--video` 仍会按原语义关闭上位机命令生成。
 
+## 窗口录制与打包
+
+窗口上方有 **开始录制 / 结束录制** 按钮。`standard4_T75.yaml` 的
+`session_recording.manual_start: true` 时，T75 启动后不会自动开录，点“开始录制”才创建
+`sessions/<session_id>/`（`raw_camera.avi` + `frames.csv` + `vision.jsonl` + `events.jsonl`）。
+点击通过回环 UDP `recording_control_port`（默认 9874）发送 `{"action":"start"}` /
+`{"action":"stop"}`。`manual_start` 为 false 时按钮禁用。
+
+点“结束录制”后，窗口等 `vision/debug/recording_active` 变为 false，再在后台运行
+`tools/check_session.py` 和 `tools/session_to_package.py`，结果在 `auto_runs/` 生成
+`AutoTuning_<session_id>.zip`；按钮下方标签显示 **已打包：<zip 文件名>**。打包在窗口的
+后台线程里进行，不阻塞界面，也不停止 T75。T75 侧录制状态由
+`vision/debug/recording_active` 回读；窗口重启时若 T75 仍在录制，会自动进入“录制中”。
+
+录制中模式/标定按钮会被拒绝，避免中断 Session；固定值发送模式没有 Session，窗口会提示
+先切到摄像头识别。开始录制失败（例如旧二进制没有 control 端口）会在约 2.5 s 后提示
+“没有收到录制状态”；打包失败会显示 `check_session` / `session_to_package` 的错误。
+
 ## 自检
 
 ```bash
@@ -118,5 +136,5 @@ python3 pose_communication_workbench.py --self-test
 QT_QPA_PLATFORM=offscreen python3 -m unittest -v
 ```
 
-旧的历史回放/录制实现 (`records.py` 等) 已不进入实时监视窗口。`mt_auto_aim_debug` 自己保存
-Session/ZIP 的逻辑没有被本工具改动。
+旧的历史回放实现（`records.py` 等）已不进入实时监视窗口。Session/ZIP 仍由
+`mt_auto_aim_debug` / `tools/session_to_package.py` 生成，窗口只发送录制控制和后台调用校验/打包。

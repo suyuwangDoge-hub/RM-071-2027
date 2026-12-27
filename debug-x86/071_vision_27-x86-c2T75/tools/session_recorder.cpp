@@ -993,6 +993,10 @@ SessionRecorder::Options SessionRecorder::options_from_yaml(const YAML::Node & c
 }
 
 bool SessionRecorder::recording_enabled() const { return impl_->recording_enabled(); }
+bool SessionRecorder::recording_active() const
+{
+  return impl_ && impl_->enabled && !impl_->finished && impl_->init_error.empty();
+}
 bool SessionRecorder::video_enabled() const { return impl_->video_enabled(); }
 bool SessionRecorder::telemetry_enabled() const { return impl_->telemetry_enabled(); }
 const std::string & SessionRecorder::session_id() const { return impl_->session_id_value; }
@@ -1017,6 +1021,14 @@ void SessionRecorder::event(
 json SessionRecorder::finish(const std::string & state, json extra)
 {
   return impl_->finish(state, std::move(extra));
+}
+
+void SessionRecorder::start(
+  const std::string & config_path, const YAML::Node & config, const Options & options)
+{
+  if (!options.enabled) throw std::invalid_argument("SessionRecorder::start requires enabled options");
+  impl_->finish("restart");
+  impl_ = std::make_unique<Impl>(config_path, config, options);
 }
 
 json SessionRecorder::counters() const { return impl_->counters_json(); }

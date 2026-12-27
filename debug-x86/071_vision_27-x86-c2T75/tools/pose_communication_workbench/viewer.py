@@ -13,6 +13,7 @@ import re
 import signal
 import socket
 import subprocess
+import sys
 import threading
 import time
 from collections import deque
@@ -249,6 +250,25 @@ class Workbench(QMainWindow):
         except Exception:
             active_config = {}
         self.calibration_id = matching_calibration_id(active_config, self.calibration_presets)
+        session_cfg = active_config.get("session_recording") if isinstance(active_config, dict) else {}
+        if not isinstance(session_cfg, dict):
+            session_cfg = {}
+        session_output = Path(str(session_cfg.get("output_dir", "sessions")))
+        if not session_output.is_absolute():
+            session_output = Path(self.cfg["path"]).resolve().parent.parent / session_output
+        self.session_root = session_output
+        self.pnp_calibration = (
+            active_config.get("pnp_calibration") if isinstance(active_config, dict) else None
+        ) or "configs/calibration.yaml"
+        self.record_available = bool(session_cfg.get("manual_start", False))
+        self.recording_port = int(self.cfg.get("recording_control_port", 9874))
+        self.record_socket = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        self.record_state = "idle"
+        self.record_session_dir = None
+        self.record_zip_name = ""
+        self._record_result = None
+        self._record_request_time = 0.0
+        self.record_package_thread = None
         self.parameter_buttons = {}
         self.trend_rows = deque(maxlen=650)
         self.switching = False
@@ -314,6 +334,20 @@ class Workbench(QMainWindow):
         root.addWidget(self.status)
         self.switch_note = label("", GRAY)
         root.addWidget(self.switch_note)
+
+        record_row = QHBoxLayout()
+        self.record_btn = QPushButton("开始录制")
+        self.record_btn.setEnabled(self.record_available)
+        self.record_btn.setToolTip(
+            "开始/结束 Session 录制（视频 + 参数）。结束后校验并导出 AutoTuning zip")
+        self.record_btn.clicked.connect(self.toggle_recording)
+        record_row.addWidget(self.record_btn)
+        self.record_note = fit_label()
+        self.record_note.setText(
+            "未录制" if self.record_available
+            else "录制按钮未启用（session_recording.manual_start=false）")
+        record_row.addWidget(self.record_note, 1)
+        root.addLayout(record_row)
 
         cards = QGridLayout()
         cards.setHorizontalSpacing(8)
@@ -495,6 +529,14 @@ class Workbench(QMainWindow):
 
     # --- live values -----------------------------------------------------
     def tick(self):
+        if self._record_result is not None:
+            kind, detail = self._record_result
+            self._record_result = None
+            if kind == "ok":
+                self.record_zip_name = str(detail)
+                self._set_record_ui("idle", f"已打包：{detail}")
+            else:
+                self._set_record_ui("idle", f"打包失败：{detail}")
         if self._switch_result is not None:
             result = self._switch_result
             self._switch_result = None
@@ -535,6 +577,7 @@ class Workbench(QMainWindow):
                  queue_drops=self.inbox.dropped)
         self.active_row = r
         self.show_row(r)
+        self._update_recording_state(r)
         sample = {"t_s": r.get("t_s")}
         for source, prefix in (
             ("cmd", "command"), ("tx", "tx"), ("fb", "feedback"),
@@ -547,6 +590,134 @@ class Workbench(QMainWindow):
         rows = list(self.trend_rows)
         self.trend_yaw.set_rows(rows)
         self.trend_pitch.set_rows(rows)
+
+    # --- Session recording (video + parameters -> AutoTuning zip) ---------
+    def _set_record_ui(self, state, note=None):
+        self.record_state = state
+        texts = {
+            "idle": ("开始录制", self.record_available),
+            "starting": ("开始录制", False),
+            "recording": ("结束录制", True),
+            "stopping": ("结束录制", False),
+            "packaging": ("打包中…", False),
+        }
+        text, enabled = texts.get(state, ("开始录制", False))
+        self.record_btn.setText(text)
+        self.record_btn.setEnabled(enabled)
+        if note is not None:
+            self.record_note.setText(note)
+
+    def _latest_session_dir(self):
+        try:
+            candidates = [
+                path for path in self.session_root.iterdir()
+                if path.is_dir() and (path / "session_info.json").is_file()
+            ]
+        except OSError:
+            return None
+        if not candidates:
+            return None
+        return max(candidates, key=lambda path: path.stat().st_mtime_ns)
+
+    def toggle_recording(self):
+        if not self.record_available or self.record_state not in ("idle", "recording"):
+            return
+        if self.record_state == "idle":
+            if self.switching:
+                self.record_note.setText("切换进行中，稍后再开始录制")
+                return
+            if self.active_row.get("fixed_command"):
+                self.record_note.setText("固定值发送模式不录制，请先切到摄像头识别")
+                return
+            if len(self.project_runs) != 1:
+                self.record_note.setText("需要且只能有一个 T75 实例才能开始录制")
+                return
+            action, state, note = "start", "starting", "正在开始录制…"
+        else:
+            action, state, note = "stop", "stopping", "正在结束录制，等待校验打包…"
+        try:
+            self.record_socket.sendto(
+                json.dumps({"action": action}).encode("utf-8"),
+                ("127.0.0.1", self.recording_port))
+        except OSError as exc:
+            self.record_note.setText(f"录制控制发送失败：{exc}")
+            return
+        self._record_request_time = time.monotonic()
+        self._set_record_ui(state, note)
+
+    def _update_recording_state(self, row):
+        active = row.get("recording_active")
+        if self.record_state == "idle":
+            if active is True:
+                self.record_session_dir = self._latest_session_dir() or self.record_session_dir
+                name = self.record_session_dir.name if self.record_session_dir else "已开始"
+                self._set_record_ui("recording", f"录制中：{name} · 视频 + 参数")
+            return
+        if self.record_state == "starting":
+            if active is True:
+                self.record_session_dir = self._latest_session_dir() or self.record_session_dir
+                name = self.record_session_dir.name if self.record_session_dir else "已开始"
+                self._set_record_ui("recording", f"录制中：{name} · 视频 + 参数")
+            elif active is not True and time.monotonic() - self._record_request_time > 2.5:
+                self._set_record_ui("idle", "开始录制失败：没有收到录制状态，请查看 T75 日志")
+            return
+        if self.record_state == "recording":
+            if active is False:
+                self._set_record_ui("idle", "录制已停止：T75 侧已经结束（未打包）")
+            return
+        if self.record_state == "stopping":
+            if active is False:
+                self._set_record_ui("packaging", "结束录制：正在校验并打包…")
+                self._package_recorded_session()
+            elif active is not True and time.monotonic() - self._record_request_time > 60:
+                self._set_record_ui("idle", "结束录制超时：没有收到录制结束确认")
+
+    def _package_recorded_session(self):
+        if self.record_package_thread is not None and self.record_package_thread.is_alive():
+            return
+        session_dir = self.record_session_dir
+        if session_dir is None or not Path(session_dir).is_dir():
+            session_dir = self._latest_session_dir()
+            self.record_session_dir = session_dir
+        if session_dir is None:
+            self._record_result = ("error", "找不到本次 Session 目录")
+            return
+        self.record_package_thread = threading.Thread(
+            target=self._package_worker, args=(Path(session_dir),), daemon=True)
+        self.record_package_thread.start()
+
+    def _package_worker(self, session_dir):
+        root = Path(self.cfg["path"]).resolve().parent.parent
+        try:
+            checked = subprocess.run(
+                [sys.executable, "tools/check_session.py", str(session_dir)],
+                cwd=str(root), stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                text=True, timeout=300)
+            if checked.returncode != 0:
+                tail = (checked.stdout or "").strip().splitlines()[-2:]
+                self._record_result = ("error", "check_session 失败: " + " | ".join(tail))
+                return
+            packaged = subprocess.run(
+                [sys.executable, "tools/session_to_package.py", "--session", str(session_dir),
+                 "--cal", str(self.pnp_calibration), "--out", "auto_runs"],
+                cwd=str(root), stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                text=True, timeout=600)
+            if packaged.returncode != 0:
+                tail = (packaged.stdout or "").strip().splitlines()[-2:]
+                self._record_result = ("error", "session_to_package 失败: " + " | ".join(tail))
+                return
+            zip_line = next(
+                (line for line in (packaged.stdout or "").splitlines()
+                 if line.startswith("zip:")), "")
+            zip_path = Path(zip_line.split("zip:", 1)[1].strip()) if zip_line else None
+            if zip_path is not None and not zip_path.is_absolute():
+                zip_path = root / zip_path
+            if zip_path is None or not zip_path.is_file():
+                self._record_result = ("error", "打包完成但没有找到 zip")
+                return
+            self._record_result = ("ok", zip_path.name)
+        except Exception as exc:
+            self._record_result = ("error", str(exc))
 
     def project_changed(self, runs, opened):
         self.project_runs = set(runs)
@@ -568,6 +739,8 @@ class Workbench(QMainWindow):
                 self.project_status += " · 当前没有上发送数据"
         else:
             self.project_status = "T75 已退出 · 等待下次启动"
+            if self.record_state == "recording":
+                self._set_record_ui("idle", "录制中断：T75 已退出")
         print(self.project_status, flush=True)
         if opened:
             if self.isMinimized():
@@ -650,6 +823,9 @@ class Workbench(QMainWindow):
         return True
 
     def _switch_allowed(self):
+        if self.record_state != "idle":
+            self.switch_note.setText("录制进行中，请先结束录制")
+            return False
         if self.switching:
             self.switch_note.setText("切换进行中，请等待旧进程退出…")
             return False
@@ -937,6 +1113,10 @@ class Workbench(QMainWindow):
             pass
         try:
             self.fixed_socket.close()
+        except OSError:
+            pass
+        try:
+            self.record_socket.close()
         except OSError:
             pass
         self.closed.emit()

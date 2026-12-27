@@ -148,11 +148,32 @@ roll2.68 degree，重投影误差 0.1615 px），**参数2** 是 2026-12-27 起�
 
 ## T75 实时姿态通信监视
 
-Ubuntu 图形桌面可以在本工程的 `mt_auto_aim_debug` 运行时自动显示[实时姿态通信监视窗口](tools/pose_communication_workbench/README.md)。它只显示实时数据：上位机生成命令与实际 TX 快照、补偿角、没加补偿角前的瞄准角、下位机反馈；没有下位机时显示“没有下位机”，上位机数据仍照常显示。不提供离线视频、历史回放或录制界面。窗口可直接修改 Yaw/Pitch 补偿角，约 2 ms 内作用于当前 `mt_auto_aim_debug`，不写回 YAML。监视窗口独立运行，关闭窗口不会停止视觉程序。工程位于 `~/aimbot/071_vision_27-x86-c2T75` 时，在根目录执行一次以下命令即可启用当前用户的桌面联动。
+Ubuntu 图形桌面可以在本工程的 `mt_auto_aim_debug` 运行时自动显示[实时姿态通信监视窗口](tools/pose_communication_workbench/README.md)。它显示实时数据：上位机生成命令与实际 TX 快照、补偿角、没加补偿角前的瞄准角、下位机反馈；没有下位机时显示“没有下位机”，上位机数据仍照常显示。不提供离线视频或历史回放；录制通过窗口的“开始录制/结束录制”按钮进行。窗口可直接修改 Yaw/Pitch 补偿角，约 2 ms 内作用于当前 `mt_auto_aim_debug`，不写回 YAML。监视窗口独立运行，关闭窗口不会停止视觉程序。工程位于 `~/aimbot/071_vision_27-x86-c2T75` 时，在根目录执行一次以下命令即可启用当前用户的桌面联动。
 
     systemctl --user enable --now "$PWD/tools/pose_communication_workbench/t75-pose-watch.service"
 
 使用 `systemctl --user reload t75-pose-watch.service` 可以单独唤起窗口。补偿角输入框发送到 `configs/standard4_T75.yaml` 的 `live_offset_port`（默认 9871，127.0.0.1），“生效值”由 `mt_auto_aim_debug` 回读。
+
+## 窗口录制（视频 + 参数 → zip）
+
+`standard4_T75.yaml` 的 `session_recording.manual_start: true` 让 T75 启动时不再自动开录；
+窗口上方有 **开始录制 / 结束录制** 按钮：
+
+1. 在摄像头识别模式下点“开始录制”。窗口向 `127.0.0.1:9874` 发 `{"action":"start"}`，
+   `mt_auto_aim_debug` 在同一个进程里开始 Session：`sessions/<session_id>/raw_camera.avi`、
+   `frames.csv`、`vision.jsonl`、`events.jsonl`、配置快照等。
+2. 点“结束录制”。窗口发 `{"action":"stop"}`；T75 完成写盘后窗口运行
+   `tools/check_session.py` 和 `tools/session_to_package.py`，生成
+   `auto_runs/AutoTuning_<session_id>.zip`。**窗口会显示这次生成的 zip 文件名**。
+3. zip 会自动被本机（Windows）的 `i_recordings_watcher.py` 同步到 `D:\RM\debug` 根目录。
+   该 watcher 通过 SSH/SFTP 轮询 i 的 `auto_runs`，文件大小连续两次一致才下载，并用 `.part`
+   临时文件原子改名；Windows 登录时由 Startup 目录里的 VBS 自动启动。它只复制 zip，不读取
+   或改写录制数据。
+
+录制中 `vision/debug/recording_active=1`。固定值模式不创建 Session，若窗口处于固定值发送
+模式会提示先切回摄像头识别。录制控制端口可在 `configs/standard4_T75.yaml` 的
+`recording_control_port` 修改（默认 9874，只监听 127.0.0.1）。录制中窗口会拒绝切换模式或标定。
+点“结束录制”后 T75 不重启，实时画面继续；可再次点“开始录制”开始新 Session。
 
 ## 运行与保存
 

@@ -61,6 +61,8 @@ def derive_udp(item):
             value = f.get("vision/debug/" + key)
             if number(value):
                 d[key] = value
+        if "vision/debug/recording_active" in f:
+            d["recording_active"] = f["vision/debug/recording_active"] in (1, True)
         if number(f.get("vision/debug/horizon_distance_m")):
             d["command_horizon_distance_m"] = f["vision/debug/horizon_distance_m"]
         if "vision/debug/shoot_requested" in f:
@@ -240,6 +242,8 @@ class Monitor:
         for key in ("reported_tx_hz", "reported_rx_hz"):
             row[key] = comm.get(key)
         row["command_valid"] = cmd.get("command_valid")
+        if "recording_active" in cmd:
+            row["recording_active"] = cmd.get("recording_active")
         if row["command_valid"]:
             put(row, "command", pair(cmd, "command_", "_deg"))
             row["azimuth_deg"] = cmd.get("azimuth_deg")

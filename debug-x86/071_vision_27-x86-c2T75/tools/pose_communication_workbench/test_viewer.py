@@ -221,6 +221,50 @@ class ViewerTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 set_pnp_calibration_in_text(text, w.calibration_presets["parameter1"])
 
+    def test_record_button_requests_start_stop_and_shows_zip_name(self):
+        w = self.w
+        sent = []
+        original_socket = w.record_socket
+        w.record_socket = Mock()
+        original_socket.close()
+
+        def capture(data, address):
+            sent.append((json.loads(data.decode("utf-8")), address))
+            return len(data)
+
+        w.record_socket.sendto.side_effect = capture
+        w.record_available = True
+        w.record_state = "idle"
+        w.record_btn.setEnabled(True)
+        w._record_request_time = 0.0
+
+        # Start button -> UDP start -> telemetry says recording active.
+        w.record_btn.click()
+        self.assertEqual(sent[-1], ({"action": "start"}, ("127.0.0.1", 9874)))
+        self.assertEqual(w.record_state, "starting")
+        self.assertFalse(w.record_btn.isEnabled())
+        self.receive(b"vision/debug command_valid=0,cmd_yaw_rad=0,cmd_pitch_rad=0,"
+                     b"recording_active=1")
+        self.assertEqual(w.record_state, "recording")
+        self.assertEqual(w.record_btn.text(), "结束录制")
+        self.assertTrue(w.record_btn.isEnabled())
+
+        # Stop button -> wait for active=false -> packaging; then show the zip name.
+        w._package_recorded_session = Mock()
+        w.record_btn.click()
+        self.assertEqual(sent[-1], ({"action": "stop"}, ("127.0.0.1", 9874)))
+        self.assertEqual(w.record_state, "stopping")
+        self.receive(b"vision/debug command_valid=0,cmd_yaw_rad=0,cmd_pitch_rad=0,"
+                     b"recording_active=0")
+        w._package_recorded_session.assert_called_once_with()
+        self.assertEqual(w.record_state, "packaging")
+        w._record_result = ("ok", "AutoTuning_2026-12-28_001.zip")
+        w.tick()
+        self.assertEqual(w.record_state, "idle")
+        self.assertEqual(w.record_btn.text(), "开始录制")
+        self.assertEqual(w.record_zip_name, "AutoTuning_2026-12-28_001.zip")
+        self.assertIn("AutoTuning_2026-12-28_001.zip", w.record_note.text())
+
     def test_project_restart_drops_previous_udp_state(self):
         w = self.w
         data = b"vision/debug command_valid=1,cmd_yaw_rad=0.2,cmd_pitch_rad=0.03"

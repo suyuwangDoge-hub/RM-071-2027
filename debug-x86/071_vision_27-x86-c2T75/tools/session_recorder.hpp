@@ -67,6 +67,7 @@ public:
   static Options options_from_yaml(const YAML::Node & config);
 
   bool recording_enabled() const;
+  bool recording_active() const;
   bool video_enabled() const;
   bool telemetry_enabled() const;
 
@@ -88,6 +89,11 @@ public:
 
   // Drains queues, closes all files and writes session_info.json.  Idempotent.
   nlohmann::json finish(const std::string & state, nlohmann::json extra = {});
+  // Close the previous session (if any) and open a fresh one on the same
+  // SessionRecorder. Used by "开始录制" in the live workbench without
+  // restarting the vision process.
+  void start(
+    const std::string & config_path, const YAML::Node & config, const Options & options);
   nlohmann::json counters() const;
 
 private:

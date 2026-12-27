@@ -7,6 +7,8 @@ communication_enabled: true
 live_offset_port: 9871
 # 实时监视窗口修改固定值的回环 UDP 端口（仅 fixed_command.enabled=true 时监听）
 fixed_command_port: 9872
+# 实时监视窗口“开始录制 / 结束录制”的回环 UDP 端口
+recording_control_port: 9874
 # 固定值发送（不走相机/识别，不需要目标）。enabled=true 时程序不打开相机，直接按下面
 # 的 io::Command 全部字段循环发送（yaw/pitch 填度，horizon_distance_m 填米）。
 # 真正上 CAN 仍需 communication_enabled: true 且下位机反馈有效。
@@ -138,9 +140,10 @@ model: "assets/yolo11_buff_int8.xml"
 fire_gap_time: 0.520   # s
 predict_time: 0.100     # s
 
-#####-----session_recording参数（工作台 Session + 自动导出 zip）-----#####
+#####-----session_recording参数（工作台 Session，手动开始/结束并导出 zip）-----#####
 session_recording:
   enabled: true
+  manual_start: true   # true=等窗口按钮开始；false=启动 T75 自动开始录制
   output_dir: sessions
   record_raw_video: true
   record_telemetry: true

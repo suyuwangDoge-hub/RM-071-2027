@@ -88,6 +88,7 @@ def parse_config(path: Path) -> dict[str, Any]:
         "telemetry_port": integer("can_telemetry_port", UDP_PORT_DEFAULT),
         "live_offset_port": integer("live_offset_port", 9871),
         "fixed_command_port": integer("fixed_command_port", 9872),
+        "recording_control_port": integer("recording_control_port", 9874),
         "imu_timeout_ms": integer("imu_timeout_ms", 100),
         "euler_order": "ZYX (yaw-pitch-roll)",
         "feedback_units": "project/feedback and project/tx yaw,pitch,roll are radians",
@@ -120,6 +121,8 @@ def parse_config(path: Path) -> dict[str, Any]:
         raise ValueError("live_offset_port must be 1..65535")
     if not 1 <= cfg["fixed_command_port"] <= 65535:
         raise ValueError("fixed_command_port must be 1..65535")
+    if not 1 <= cfg["recording_control_port"] <= 65535:
+        raise ValueError("recording_control_port must be 1..65535")
     return cfg
 
 
