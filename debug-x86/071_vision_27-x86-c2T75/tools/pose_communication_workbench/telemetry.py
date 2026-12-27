@@ -51,6 +51,11 @@ def derive_udp(item):
     """Decode one datagram. Plotter emits a separate datagram per nested object."""
     f = item.get("fields") or {}
     d = {}
+    # Main's debug datagram and CommandGener's debug datagram use the same
+    # vision/debug path but arrive separately. Parse this independently of
+    # command_valid or it will be dropped with the other datagram.
+    if "vision/debug/recording_active" in f:
+        d["recording_active"] = f["vision/debug/recording_active"] in (1, True)
     if "vision/debug/command_valid" in f or "vision/debug/cmd_yaw_rad" in f:
         cmd = pair(f, "vision/debug/cmd_", "_rad")
         d["command_valid"] = f.get("vision/debug/command_valid") in (1, True) and cmd is not None
@@ -61,8 +66,6 @@ def derive_udp(item):
             value = f.get("vision/debug/" + key)
             if number(value):
                 d[key] = value
-        if "vision/debug/recording_active" in f:
-            d["recording_active"] = f["vision/debug/recording_active"] in (1, True)
         if number(f.get("vision/debug/horizon_distance_m")):
             d["command_horizon_distance_m"] = f["vision/debug/horizon_distance_m"]
         if "vision/debug/shoot_requested" in f:
@@ -159,7 +162,7 @@ class Monitor:
         """Forget the previous process's UDP state, preserving the independent CAN stream."""
         self.times["udp"].clear()
         self.expired.discard("udp")
-        for name in ("command", "feedback", "tx", "legacy", "comm"):
+        for name in ("command", "feedback", "tx", "legacy", "comm", "recording"):
             self.last.pop(name, None)
 
     def observe(self, item):
@@ -200,6 +203,8 @@ class Monitor:
             for key in ("command", "feedback", "tx"):
                 if key + "_valid" in d:
                     self.last[key] = d
+            if "recording_active" in d:
+                self.last["recording"] = d
             if "tx_enabled" in d:
                 self.last["comm"] = d
             if "legacy_unverified_yaw_deg" in d:
@@ -239,10 +244,13 @@ class Monitor:
         tx = current("tx", 350)
         can = current("can", self.cfg.get("imu_timeout_ms", 100))
         fb = current("feedback", 250)
+        rec = current("recording", 350)
         for key in ("reported_tx_hz", "reported_rx_hz"):
             row[key] = comm.get(key)
         row["command_valid"] = cmd.get("command_valid")
-        if "recording_active" in cmd:
+        if "recording_active" in rec:
+            row["recording_active"] = rec.get("recording_active")
+        elif "recording_active" in cmd:
             row["recording_active"] = cmd.get("recording_active")
         if row["command_valid"]:
             put(row, "command", pair(cmd, "command_", "_deg"))

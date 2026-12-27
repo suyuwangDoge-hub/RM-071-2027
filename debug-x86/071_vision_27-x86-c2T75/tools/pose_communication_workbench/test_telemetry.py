@@ -60,12 +60,13 @@ class Tests(unittest.TestCase):
         self.assertEqual(difference((179,2),(-179,3)), (-2, -1))
 
     def test_recording_active_copies_from_debug_packet(self):
-        self.packet("vision/debug command_valid=0,cmd_yaw_rad=0,cmd_pitch_rad=0,"
-                    "recording_active=1")
-        self.assertIs(self.m.snapshot(NS)["recording_active"], True)
-        self.packet("vision/debug command_valid=0,cmd_yaw_rad=0,cmd_pitch_rad=0,"
-                    "recording_active=0", 40)
-        self.assertIs(self.m.snapshot(NS + 40_000_000)["recording_active"], False)
+        # Main's debug datagram (recording_active) and CommandGener's debug
+        # datagram (command_valid/cmd_*) arrive separately on the same path.
+        self.packet("vision/debug recording_active=1")
+        self.packet("vision/debug command_valid=0,cmd_yaw_rad=0,cmd_pitch_rad=0", 20)
+        self.assertIs(self.m.snapshot(NS + 40_000_000)["recording_active"], True)
+        self.packet("vision/debug recording_active=0", 60)
+        self.assertIs(self.m.snapshot(NS + 80_000_000)["recording_active"], False)
 
     def test_project_restart(self):
         self.packet("vision/debug command_valid=1,cmd_yaw_rad=0.2,cmd_pitch_rad=0.1")

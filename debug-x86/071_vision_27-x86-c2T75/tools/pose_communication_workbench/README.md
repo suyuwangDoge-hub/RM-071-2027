@@ -59,6 +59,9 @@ systemctl --user enable --now "$PWD/tools/pose_communication_workbench/t75-pose-
 # 只显示或置前窗口（不会启动视觉程序）
 systemctl --user reload t75-pose-watch.service
 systemctl --user status t75-pose-watch.service --no-pager
+
+`t75-pose-watch.service` 带 `KillMode=process`：重启/重载监视窗口不会结束由窗口按钮启动的 T75；需要加载新 C++ 时可单独重启 T75。
+
 journalctl --user -u t75-pose-watch.service -n 20 --no-pager
 ```
 

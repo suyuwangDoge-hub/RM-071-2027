@@ -9,6 +9,8 @@ Type=simple
 WorkingDirectory=%h/aimbot/071_vision_27-x86-c2T75/tools/pose_communication_workbench
 ExecStart=/usr/bin/python3 -B -u watch_project.py
 ExecReload=/bin/kill -USR1 $MAINPID
+KillMode=process
+# Buttons spawn T75 as a child of this unit; reloading the viewer must not kill it.
 Restart=on-failure
 RestartSec=5s
 NoNewPrivileges=true
