@@ -11,7 +11,9 @@
 | 配置项 | 默认值 | 作用 |
 |---|---|---|
 | `infer_request_count` | `2` | 最多两个 OpenVINO 请求同时在途，保留一个可替换的待处理帧。 |
-| `min_confidence` | `0.75` | YOLOv5 最终置信度过滤使用严格大于。 |
+| `min_confidence` | `0.8` | YOLOv5 最终置信度过滤使用严格大于。 |
+| `score_threshold` | `0.2` | YOLOv5 NMS 前目标置信度下限；省略时沿用代码默认值 0.7。 |
+| `nms_threshold` | `0.3` | YOLOv5 NMS IoU 阈值；省略时沿用代码默认值 0.3。 |
 | `communication_enabled` | `true` | 本仓库复现默认打开 CAN、接收下位机数据并允许发送。设为 `false` 时只关闭下位机通信；上位机数据仍实时计算和显示，反馈一栏显示“没有下位机”。 |
 | `fixed_command.enabled` | `false` | 本仓库复现默认使用摄像头识别；设为 `true`（或点界面“固定值发送”）进入无相机固定值模式。 |
 | `require_status_feedback` | `false` | i 这台当前只按 `0x100` 四元数校验反馈，缺 `0x101` 状态帧也允许 IMU/TX（弹速用 23 m/s 回退）。设为 `true` 则必须同时收到 0x100 和 0x101。 |
@@ -126,13 +128,17 @@ fixed_command:
 
 右上角另有 **标定 参数1 参数2** 两个可选中按钮（参数来自
 `configs/calibration_presets.yaml`）：**参数1** 是旧标定（yaw-87.85 / pitch0.28 /
-roll2.68 degree，重投影误差 0.1615 px），**参数2** 是 2026-12-27 起正在使用的新标定
-（yaw-178.13 / pitch0.88 / roll0.96 degree，重投影误差 0.0844 px）。点击按钮会改写
-`configs/standard4_T75.yaml` 的标定块及 `yaw_offset`/`pitch_offset`，同时更新
-`configs/calibration.yaml` 的相机内参和 R_gimbal2imubody，然后重启 T75（标定只在启动时读入）。
+roll2.68 degree，重投影误差 0.1615 px），**参数2** 是 2026-12-27 新标定
+（yaw-178.13 / pitch0.88 / roll0.96 degree，重投影误差 0.0844 px）+ 2026-12-28
+i 机 `AutoTuning_20261228_024740` 的最优调参。点击按钮会改写
+`configs/standard4_T75.yaml` 的标定块、`yaw_offset`/`pitch_offset` 和调参字段
+`exposure_ms`/`gain`/`min_confidence`/`score_threshold`/`nms_threshold`/`use_traditional`/`use_roi`，
+同时更新 `configs/calibration.yaml` 的相机内参和 R_gimbal2imubody，然后重启 T75（配置只在启动时读入）。
 **参数1** 的补偿角是 Yaw `-2.0` / Pitch `0.0`，**参数2** 是 Yaw `-178.0` / Pitch `0.4`。
-启动后按钮选中项按当前 YAML 的五项标定数组和这两项补偿角自动匹配，参数1 或 参数2 之外的
-手改值两个按钮都不选中。
+**参数2** 的调参最优值为曝光 `12.5 ms`、增益 `16.9089 dB`、`min_confidence=0.80`、
+`score_threshold=0.20`、`nms_threshold=0.30`、`use_traditional=false`、`use_roi=false`。
+启动后按钮选中项按当前 YAML 的五项标定数组、两项补偿角及上述调参字段自动匹配，参数1 或
+参数2 之外的手改值两个按钮都不选中。
 
 监视窗口里，“上位机 → 下位机”的大号数值只有标注 **TX 快照 · 已提交** 时才是最近一次真正
 提交给 CAN 的帧；标注“这是上位机计算结果（未发送）”或“通信关闭”时只是待发送/计算值。

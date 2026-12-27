@@ -39,8 +39,8 @@ private:
   nlohmann::json diagnostics_ = nullptr;
 
   const int class_num_ = 13;
-  const float nms_threshold_ = 0.3;
-  const float score_threshold_ = 0.7;
+  float nms_threshold_ = 0.3f;
+  float score_threshold_ = 0.7f;
   double min_confidence_, binary_threshold_;
 
   ov::Core core_;

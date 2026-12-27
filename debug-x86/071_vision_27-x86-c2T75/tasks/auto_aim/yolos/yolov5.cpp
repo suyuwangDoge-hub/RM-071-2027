@@ -43,6 +43,8 @@ YOLOV5::YOLOV5(const std::string & config_path, bool debug)
   device_ = yaml["device"].as<std::string>();
   binary_threshold_ = yaml["threshold"].as<double>();
   min_confidence_ = yaml["min_confidence"].as<double>();
+  if (yaml["score_threshold"]) score_threshold_ = yaml["score_threshold"].as<float>();
+  if (yaml["nms_threshold"]) nms_threshold_ = yaml["nms_threshold"].as<float>();
   int x = 0, y = 0, width = 0, height = 0;
   x = yaml["roi"]["x"].as<int>();
   y = yaml["roi"]["y"].as<int>();
@@ -162,7 +164,8 @@ std::list<Armor> YOLOV5::parse(
       {"score_semantics", "sigmoid_objectness_column_8"},
       {"class_color_semantics", "argmax of separate raw outputs; not multiplied into objectness"},
       {"keypoint_confidence", nullptr},
-      {"candidate_stage", "objectness >= 0.7 before NMS; not all network rows"},
+    {"candidate_stage", "objectness >= " + std::to_string(score_threshold_) +
+                          " before NMS; not all network rows"},
       {"corners_order", "existing parser order: output columns (0,1),(6,7),(4,5),(2,3)"},
       {"output_shape", {output.rows, output.cols}}, {"network_output_shape", nullptr},
       {"thresholds", {{"objectness", score_threshold_}, {"nms_iou", nms_threshold_}, {"min_confidence_exclusive", min_confidence_}}},

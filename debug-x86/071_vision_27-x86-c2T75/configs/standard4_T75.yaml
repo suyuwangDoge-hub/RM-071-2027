@@ -41,7 +41,10 @@ yolo11_model_path: assets/yolo11.xml
 yolov8_model_path: assets/yolov8.xml
 yolov5_model_path: assets/yolov5.xml
 device: CPU
-min_confidence: 0.75
+min_confidence: 0.8
+# 2026-12-28 i 机 AutoTuning_20261228_024740 最优值：score=0.2 / nms=0.3（yolov5）
+score_threshold: 0.2
+nms_threshold: 0.3
 use_traditional: false
 
 #####-----ROI-----#####
@@ -85,8 +88,8 @@ judge_distance: 2 #距离判断阈值
 auto_fire: false # 仅云台跟随，关闭发射
 
 camera_name: "hikrobot"
-exposure_ms: 10
-gain: 6
+exposure_ms: 12.5
+gain: 16.908899307250977
 vid_pid: "2bdf:0001"
 
 # -------------------- T75 标定参数（参数1/参数2） --------------------

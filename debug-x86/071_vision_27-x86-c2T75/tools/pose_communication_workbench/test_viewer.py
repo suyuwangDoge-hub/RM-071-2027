@@ -14,7 +14,7 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 try:
     from PyQt5.QtWidgets import QApplication
     from viewer import (
-        PRESET_KEYS, Workbench, matching_calibration_id,
+        PRESET_KEYS, TUNING_KEYS, Workbench, matching_calibration_id,
         set_calibration_in_text, set_fixed_enabled_in_text,
         set_pnp_calibration_in_text,
     )
@@ -199,6 +199,8 @@ class ViewerTests(unittest.TestCase):
                     self.assertEqual(original[key], changed[key], key)
             self.assertEqual(changed["yaw_offset"], -2.0)
             self.assertEqual(changed["pitch_offset"], 0.0)
+            for key in TUNING_KEYS:
+                self.assertEqual(changed[key], w.calibration_presets["parameter1"][key], key)
             self.assertEqual(changed["camera_matrix"],
                              w.calibration_presets["parameter1"]["camera_matrix"])
             pnp = yaml.safe_load(
@@ -213,6 +215,12 @@ class ViewerTests(unittest.TestCase):
             back = yaml.safe_load(
                 (folder / "standard4_T75.yaml").read_text(encoding="utf-8"))
             self.assertEqual(back, original)
+
+            # 参数1/参数2 are complete presets: differing tuning fields must not
+            # silently keep the old preset selected.
+            mismatch = dict(original)
+            mismatch["exposure_ms"] = original["exposure_ms"] + 1.0
+            self.assertIsNone(matching_calibration_id(mismatch, w.calibration_presets))
 
             # Helpers do not touch comment-only alternative calibration blocks.
             text = "x: 1\nR_gimbal2imubody: [1]\n"

@@ -37,7 +37,11 @@ CALIBRATION_KEYS = (
     "R_gimbal2imubody", "R_camera2gimbal", "t_camera2gimbal",
     "camera_matrix", "distort_coeffs",
 )
-PRESET_KEYS = CALIBRATION_KEYS + ("yaw_offset", "pitch_offset")
+TUNING_KEYS = (
+    "exposure_ms", "gain", "min_confidence", "score_threshold",
+    "nms_threshold", "use_traditional", "use_roi",
+)
+PRESET_KEYS = CALIBRATION_KEYS + ("yaw_offset", "pitch_offset") + TUNING_KEYS
 CALIBRATION_BEGIN = "# ---- CALIBRATION_PRESET_BEGIN ----"
 CALIBRATION_END = "# ---- CALIBRATION_PRESET_END ----"
 
@@ -112,7 +116,7 @@ def calibration_block_text(preset):
 
 
 def set_calibration_in_text(text, preset):
-    """Replace only the marked calibration block, preserving all other YAML."""
+    """Replace the marked calibration block, offsets and tuning preset scalars."""
     start = text.find(CALIBRATION_BEGIN)
     end = text.find(CALIBRATION_END, start + 1) if start >= 0 else -1
     if start < 0 or end < 0:
@@ -122,7 +126,7 @@ def set_calibration_in_text(text, preset):
     if start_next < 0 or end_line <= start_next:
         raise ValueError("config has an invalid CALIBRATION_PRESET block")
     text = text[:start_next + 1] + calibration_block_text(preset) + text[end_line:]
-    for key in ("yaw_offset", "pitch_offset"):
+    for key in ("yaw_offset", "pitch_offset") + TUNING_KEYS:
         if key not in preset:
             continue
         pattern = re.compile(rf"(?m)^{key}\s*:.*$")

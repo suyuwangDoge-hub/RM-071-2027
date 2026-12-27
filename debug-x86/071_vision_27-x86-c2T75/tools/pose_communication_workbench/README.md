@@ -38,11 +38,17 @@ T75 在下一轮（约 2 ms）使用新值。`取当前生成值` 把当前有�
   `yaw_offset=-2.0°`、`pitch_offset=0.0°`。
 - **参数2**：当前新标定，相机偏角 yaw-178.13 / pitch0.88 / roll0.96 degree，重投影误差 0.0844 px；
   `yaw_offset=-178.0°`、`pitch_offset=0.4°`。
+- 每个预设还包含调参字段 `exposure_ms`、`gain`、`min_confidence`、`score_threshold`、
+  `nms_threshold`、`use_traditional`、`use_roi`。**参数2** 使用 2026-12-28 i 机
+  `AutoTuning_20261228_024740` 最优值：`exposure_ms=12.5`、`gain=16.908899307250977`、
+  `min_confidence=0.8`、`score_threshold=0.2`、`nms_threshold=0.3`、
+  `use_traditional=false`、`use_roi=false`。**参数1** 保留修改前基线（10 ms / 6 / 0.75 /
+  score 0.7 / nms 0.3）。
 
 点击会改写 `configs/standard4_T75.yaml` 的 `CALIBRATION_PRESET_BEGIN/END` 块及
-`yaw_offset`/`pitch_offset`，并更新 `configs/calibration.yaml` 中的内参/畸变/
+`yaw_offset`/`pitch_offset` 和上述调参字段，并更新 `configs/calibration.yaml` 中的内参/畸变/
 `R_gimbal2imubody`，然后同样 SIGTERM 当前单实例 T75 并重启（标定只在启动时载入）。
-两个按钮互斥，选中项由当前 YAML 的五个标定数组和两项补偿角与预设逐项比对决定；如果当前值
+两个按钮互斥，选中项由当前 YAML 的五个标定数组、两项补偿角和调参字段与预设逐项比对决定；如果当前值
 是手改的其他标定，两个按钮都不选中。和模式切换共用同一个“正在切换”
 锁，多个实例时同样拒绝。`configs/calibration_presets.yaml` 在项目根目录下按
 `--config` 同目录查找。
