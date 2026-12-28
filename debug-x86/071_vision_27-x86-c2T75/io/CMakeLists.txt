@@ -17,20 +17,25 @@ add_library(io STATIC
 )
 
 # hikrobot
+# MVS SDK root: i uses /opt/MVS; the AX650 board keeps its vendor SDK under /root/GC/vendor/MVS.
+set(MVS_ROOT /opt/MVS)
+if(CMAKE_SYSTEM_PROCESSOR MATCHES "aarch64" AND EXISTS "/root/GC/vendor/MVS/include/MvCameraControl.h")
+  set(MVS_ROOT /root/GC/vendor/MVS)
+endif()
 if(CMAKE_SYSTEM_PROCESSOR MATCHES "x86_64")
-  set(HIKROBOT_SDK_LIB_DIR /opt/MVS/lib/64)
+  set(HIKROBOT_SDK_LIB_DIR ${MVS_ROOT}/lib/64)
   set(HIKROBOT_BUNDLED_ARCH amd64)
 elseif(CMAKE_SYSTEM_PROCESSOR MATCHES "aarch64")
-  set(HIKROBOT_SDK_LIB_DIR /opt/MVS/lib/aarch64)
+  set(HIKROBOT_SDK_LIB_DIR ${MVS_ROOT}/lib/aarch64)
   set(HIKROBOT_BUNDLED_ARCH arm64)
 else()
   message(FATAL_ERROR "Unsupported architecture: ${CMAKE_HOST_SYSTEM_PROCESSOR}!")
 endif()
 find_library(HIKROBOT_LIBRARY NAMES MvCameraControl PATHS ${HIKROBOT_SDK_LIB_DIR} NO_DEFAULT_PATH)
-if(HIKROBOT_LIBRARY AND EXISTS /opt/MVS/include/MvCameraControl.h
+if(HIKROBOT_LIBRARY AND EXISTS "${MVS_ROOT}/include/MvCameraControl.h"
    AND EXISTS "${HIKROBOT_SDK_LIB_DIR}/libMvUsb3vTL.so")
   # Keep the installed SDK headers, control library and transport libraries together.
-  target_include_directories(io PUBLIC /opt/MVS/include)
+  target_include_directories(io PUBLIC ${MVS_ROOT}/include)
 else()
   target_include_directories(io PUBLIC hikrobot/include)
   set(HIKROBOT_LIBRARY "${CMAKE_CURRENT_SOURCE_DIR}/hikrobot/lib/${HIKROBOT_BUNDLED_ARCH}/libMvCameraControl.so")
