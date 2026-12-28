@@ -32,14 +32,16 @@ T75 在下一轮（约 2 ms）使用新值。`取当前生成值` 把当前有�
 重新初始化；当前有多个 T75 实例时拒绝切换。切到固定值发送后 `fixed_command_port` 会监听
 9872，新的固定值输入和曲线随即可用。
 
-右上角还有 **标定 参数1 参数2** 两个可选中按钮，预设数值在 `configs/calibration_presets.yaml`：
+右上角还有 **标定 参数1 哨兵 果冻步兵** 三个可选中按钮，预设数值在 `configs/calibration_presets.yaml`：
 
 - **参数1**：旧标定，相机偏角 yaw-87.85 / pitch0.28 / roll2.68 degree，重投影误差 0.1615 px；
   `yaw_offset=-2.0°`、`pitch_offset=0.0°`。
-- **参数2**：当前新标定，相机偏角 yaw-178.13 / pitch0.88 / roll0.96 degree，重投影误差 0.0844 px；
+- **哨兵**（原参数2）：新标定，相机偏角 yaw-178.13 / pitch0.88 / roll0.96 degree，重投影误差 0.0844 px；
   `yaw_offset=-178.0°`、`pitch_offset=0.4°`。
+- **果冻步兵**（参数3）：新标定，相机偏角 yaw0.44 / pitch0.48 / roll0.84 degree，
+  重投影误差 0.1077 px；`yaw_offset=0.44°`、`pitch_offset=0.48°`，曝光 10 ms、增益 6 dB。
 - 每个预设还包含调参字段 `exposure_ms`、`gain`、`min_confidence`、`score_threshold`、
-  `nms_threshold`、`use_traditional`、`use_roi`。**参数2** 使用 2026-12-28 i 机
+  `nms_threshold`、`use_traditional`、`use_roi`。**哨兵** 使用 2026-12-28 i 机
   `AutoTuning_20261228_024740` 最优值：`exposure_ms=12.5`、`gain=16.908899307250977`、
   `min_confidence=0.75`（保持原值）、`score_threshold=0.2`、`nms_threshold=0.3`、
   `use_traditional=false`、`use_roi=false`。**参数1** 保留修改前基线（10 ms / 6 / 0.75 /
@@ -48,8 +50,8 @@ T75 在下一轮（约 2 ms）使用新值。`取当前生成值` 把当前有�
 点击会改写 `configs/standard4_T75.yaml` 的 `CALIBRATION_PRESET_BEGIN/END` 块及
 `yaw_offset`/`pitch_offset` 和上述调参字段，并更新 `configs/calibration.yaml` 中的内参/畸变/
 `R_gimbal2imubody`，然后同样 SIGTERM 当前单实例 T75 并重启（标定只在启动时载入）。
-两个按钮互斥，选中项由当前 YAML 的五个标定数组、两项补偿角和调参字段与预设逐项比对决定；如果当前值
-是手改的其他标定，两个按钮都不选中。和模式切换共用同一个“正在切换”
+三个按钮互斥，选中项由当前 YAML 的五个标定数组、两项补偿角和调参字段与预设逐项比对决定；如果当前值
+是手改的其他标定，三个按钮都不选中。和模式切换共用同一个“正在切换”
 锁，多个实例时同样拒绝。`configs/calibration_presets.yaml` 在项目根目录下按
 `--config` 同目录查找。
 

@@ -14,7 +14,7 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 try:
     from PyQt5.QtWidgets import QApplication
     from viewer import (
-        PRESET_KEYS, TUNING_KEYS, Workbench, matching_calibration_id,
+        CALIBRATION_KEYS, PRESET_KEYS, TUNING_KEYS, Workbench, matching_calibration_id,
         set_calibration_in_text, set_fixed_enabled_in_text,
         set_pnp_calibration_in_text,
     )
@@ -183,6 +183,10 @@ class ViewerTests(unittest.TestCase):
                 (folder / "standard4_T75.yaml").read_text(encoding="utf-8"))
             self.assertEqual(w.calibration_id, "parameter2")
             self.assertTrue(w.parameter_buttons["parameter2"].isChecked())
+            self.assertEqual(list(w.parameter_buttons),
+                             ["parameter1", "parameter2", "parameter3"])
+            self.assertEqual(w.parameter_buttons["parameter2"].text(), "哨兵")
+            self.assertEqual(w.parameter_buttons["parameter3"].text(), "果冻步兵")
             w._start_switch = Mock()
 
             # Real button click -> writes parameter1 block/pnp and requests restart.
@@ -221,6 +225,34 @@ class ViewerTests(unittest.TestCase):
             mismatch = dict(original)
             mismatch["exposure_ms"] = original["exposure_ms"] + 1.0
             self.assertIsNone(matching_calibration_id(mismatch, w.calibration_presets))
+
+            # The third button applies the 果冻步兵 calibration and tuning.
+            w.parameter_buttons["parameter3"].click()
+            self.assertEqual(w._start_switch.call_count, 3)
+            self.assertEqual(w._start_switch.call_args[0], (True, "标定果冻步兵"))
+            self.assertEqual(w.calibration_id, "parameter3")
+            changed3 = yaml.safe_load(
+                (folder / "standard4_T75.yaml").read_text(encoding="utf-8"))
+            for key in PRESET_KEYS:
+                if key in CALIBRATION_KEYS:
+                    self.assertEqual(changed3[key],
+                                     w.calibration_presets["parameter3"][key], key)
+                else:
+                    self.assertEqual(changed3[key],
+                                     w.calibration_presets["parameter3"][key], key)
+            self.assertEqual(changed3["yaw_offset"], 0.44)
+            self.assertEqual(changed3["pitch_offset"], 0.48)
+            self.assertEqual(changed3["exposure_ms"], 10)
+            self.assertEqual(changed3["gain"], 6)
+            self.assertEqual(matching_calibration_id(changed3, w.calibration_presets),
+                             "parameter3")
+
+            # And back to parameter2 (哨兵), restoring the original config exactly.
+            w.parameter_buttons["parameter2"].click()
+            self.assertEqual(w._start_switch.call_count, 4)
+            self.assertEqual(w.calibration_id, "parameter2")
+            self.assertEqual(yaml.safe_load(
+                (folder / "standard4_T75.yaml").read_text(encoding="utf-8")), original)
 
             # Helpers do not touch comment-only alternative calibration blocks.
             text = "x: 1\nR_gimbal2imubody: [1]\n"

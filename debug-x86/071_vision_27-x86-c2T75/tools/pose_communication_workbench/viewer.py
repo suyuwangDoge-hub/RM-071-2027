@@ -884,7 +884,7 @@ class Workbench(QMainWindow):
         self._start_switch(bool(fixed), "固定值发送" if fixed else "摄像头识别")
 
     def request_calibration(self, parameter_id):
-        """Switch the parameter1/parameter2 calibration preset and restart T75."""
+        """Switch a named calibration+tuning preset and restart T75."""
         self._refresh_calibration_buttons()
         if parameter_id == self.calibration_id:
             return
