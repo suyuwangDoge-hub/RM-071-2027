@@ -14,6 +14,7 @@ namespace auto_aim
 Tracker::Tracker(const std::string & config_path, Solver & solver, bool dt_gap_reset_enabled)
 : solver_{solver},
   detect_count_(0),
+  detect_miss_count_(0),
   temp_lost_count_(0),
   state_{"lost"},
   pre_state_{"lost"},
@@ -224,15 +225,19 @@ void Tracker::state_machine(bool found)
 
     state_ = "detecting";
     detect_count_ = 1;
+    detect_miss_count_ = 0;
   }
 
   else if (state_ == "detecting") {
     if (found) {
       detect_count_++;
+      detect_miss_count_ = 0;
       if (detect_count_ >= min_detect_count_) state_ = "tracking";
     } else {
       detect_count_ = 0;
-      state_ = "lost";
+      detect_miss_count_++;
+      // 2026-12-29: 确认阶段容忍连续漏 1 帧，第 2 帧仍没匹配才回 lost。
+      if (detect_miss_count_ >= 2) state_ = "lost";
     }
   }
 
@@ -246,6 +251,7 @@ void Tracker::state_machine(bool found)
   else if (state_ == "switching") {
     if (found) {
       state_ = "detecting";
+      detect_miss_count_ = 0;
     } else {
       temp_lost_count_++;
       if (temp_lost_count_ > 200) state_ = "lost";
