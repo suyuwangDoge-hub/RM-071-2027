@@ -45,6 +45,7 @@ private:
   std::string state_, pre_state_;
   Target target_;
   TargetNoise noise_;
+  Eigen::VectorXd p0_normal_;
   std::chrono::steady_clock::time_point last_timestamp_;
   bool has_last_timestamp_ = false;
   bool dt_gap_reset_enabled_;

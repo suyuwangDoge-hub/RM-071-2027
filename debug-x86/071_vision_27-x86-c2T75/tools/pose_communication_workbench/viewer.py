@@ -41,7 +41,10 @@ TUNING_KEYS = (
     "exposure_ms", "gain", "min_confidence", "score_threshold",
     "nms_threshold", "use_traditional", "use_roi",
 )
-PRESET_KEYS = CALIBRATION_KEYS + ("yaw_offset", "pitch_offset") + TUNING_KEYS
+TRACKER_KEYS = (
+    "ekf_p0_diag", "ekf_linear_accel_var", "ekf_angular_accel_var",
+)
+PRESET_KEYS = CALIBRATION_KEYS + ("yaw_offset", "pitch_offset") + TUNING_KEYS + TRACKER_KEYS
 CALIBRATION_BEGIN = "# ---- CALIBRATION_PRESET_BEGIN ----"
 CALIBRATION_END = "# ---- CALIBRATION_PRESET_END ----"
 
@@ -126,7 +129,7 @@ def set_calibration_in_text(text, preset):
     if start_next < 0 or end_line <= start_next:
         raise ValueError("config has an invalid CALIBRATION_PRESET block")
     text = text[:start_next + 1] + calibration_block_text(preset) + text[end_line:]
-    for key in ("yaw_offset", "pitch_offset") + TUNING_KEYS:
+    for key in ("yaw_offset", "pitch_offset") + TUNING_KEYS + TRACKER_KEYS:
         if key not in preset:
             continue
         pattern = re.compile(rf"(?m)^{key}\s*:.*$")
@@ -156,7 +159,7 @@ def set_pnp_calibration_in_text(text, preset):
 
 
 def load_calibration_presets(path):
-    """Load the two named presets; missing/invalid file just means no buttons."""
+    """Load the named presets; missing/invalid file just means no buttons."""
     try:
         import yaml
         raw = yaml.safe_load(Path(path).read_text(encoding="utf-8")) or {}
@@ -168,26 +171,32 @@ def load_calibration_presets(path):
     for preset_id, preset in raw.items():
         if not isinstance(preset, dict) or not preset.get("label"):
             continue
-        if not all(isinstance(preset.get(key), list) for key in CALIBRATION_KEYS):
+        if not all(
+                isinstance(preset.get(key), list) for key in CALIBRATION_KEYS + ("ekf_p0_diag",)):
+            continue
+        if not all(
+                isinstance(preset.get(key), (int, float))
+                for key in ("ekf_linear_accel_var", "ekf_angular_accel_var")):
             continue
         presets[str(preset_id)] = preset
     return presets
 
 
 def matching_calibration_id(config, presets):
+    list_keys = CALIBRATION_KEYS + ("ekf_p0_diag",)
     for preset_id, preset in presets.items():
         match = True
         for key in PRESET_KEYS:
             if key not in preset:
                 continue
             got, want = config.get(key), preset.get(key)
-            if key in CALIBRATION_KEYS and (
+            if key in list_keys and (
                     not isinstance(got, list) or not isinstance(want, list)
                     or len(got) != len(want)):
                 match = False
                 break
             try:
-                if key not in CALIBRATION_KEYS:
+                if key not in list_keys:
                     if not math.isclose(float(got), float(want),
                                         rel_tol=1e-9, abs_tol=1e-12):
                         match = False

@@ -41,6 +41,20 @@ Tracker::Tracker(const std::string & config_path, Solver & solver, bool dt_gap_r
   noise_.measure_yaw_pitch_var = noise("ekf_measure_yaw_pitch_var", 4e-3);
   noise_.measure_distance_base_var = noise("ekf_measure_distance_base_var", 1);
   noise_.measure_angle_base_var = noise("ekf_measure_angle_base_var", 9e-2);
+  const auto p0 = yaml["ekf_p0_diag"];
+  if (!p0) {
+    p0_normal_ = Eigen::VectorXd{{1, 64, 1, 64, 1, 64, 0.4, 100, 1, 1e-4, 1e-4}};
+  } else {
+    if (!p0.IsSequence() || p0.size() != 11)
+      throw std::invalid_argument("ekf_p0_diag must contain 11 diagonal entries");
+    p0_normal_.resize(11);
+    for (int i = 0; i < 11; ++i) {
+      const auto value = p0[i].as<double>();
+      if (!std::isfinite(value) || value < 0)
+        throw std::invalid_argument("ekf_p0_diag entries must be finite and non-negative");
+      p0_normal_[i] = value;
+    }
+  }
   normal_temp_lost_count_ = max_temp_lost_count_;
 }
 
@@ -296,8 +310,7 @@ bool Tracker::set_target(std::list<Armor> & armors, std::chrono::steady_clock::t
 
   else {
     // 编号机器人：4 块小装甲板。r 仍可估计；l(半径差)/h(高度差) 固定为 0（方差 1e-4 不再估计）。
-    Eigen::VectorXd P0_dig{{1, 64, 1, 64, 1, 64, 0.4, 100, 1, 1e-4, 1e-4}};
-    target_ = Target(armor, t, 0.2, 4, P0_dig, noise_);
+    target_ = Target(armor, t, 0.2, 4, p0_normal_, noise_);
   }
 
   return true;

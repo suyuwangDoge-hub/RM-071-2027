@@ -71,6 +71,12 @@ max_rectangular_error: 25 # degree
 min_detect_count: 5
 max_temp_lost_count: 15
 outpost_max_temp_lost_count: 75
+# 编号机器人 4 块小装甲板的 EKF 初始协方差对角线：
+# x vx y vy z vz a w r l h；由 calibration_presets.yaml 按按钮写回。
+ekf_p0_diag: [1, 64, 1, 64, 1, 64, 0.4, 100, 1, 0.0001, 0.0001]
+# EKF 过程噪声；哨兵2预设写回 1.0 / 25.0，其余预设为 100 / 400。
+ekf_linear_accel_var: 100
+ekf_angular_accel_var: 400
 
 #####-----aimer参数-----#####
 yaw_offset: 0.1
@@ -92,10 +98,10 @@ exposure_ms: 12.5
 gain: 16.908899307250977
 vid_pid: "2bdf:0001"
 
-# -------------------- T75 标定参数（参数1/参数2） --------------------
+# -------------------- T75 标定参数（参数1/哨兵1/果冻步兵/哨兵2） --------------------
 # 数值和备注见 configs/calibration_presets.yaml；窗口右上角按钮会切换并重启 T75。
 # ---- CALIBRATION_PRESET_BEGIN ----
-# 当前标定参数: 哨兵 · 哨兵
+# 当前标定参数: 哨兵1 · 哨兵1
 # 相机同理想情况的偏角: yaw0.70 pitch1.49 roll0.65 degree
 # 重投影误差: 未提供
 R_gimbal2imubody: [0, 1, 0, -1, 0, 0, 0, 0, 1]
