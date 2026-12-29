@@ -15,7 +15,7 @@ try:
     from PyQt5.QtWidgets import QApplication
     from viewer import (
         CALIBRATION_KEYS, PRESET_KEYS, TRACKER_KEYS, TUNING_KEYS, Workbench,
-        matching_calibration_id,
+        load_calibration_presets, matching_calibration_id,
         set_calibration_in_text, set_fixed_enabled_in_text,
         set_pnp_calibration_in_text,
     )
@@ -168,6 +168,26 @@ class ViewerTests(unittest.TestCase):
         self.assertIn("  control: true\n", changed)
         self.assertIn("next_section: 1\n", changed)
         self.assertEqual(set_fixed_enabled_in_text(changed, False), text)
+
+    def test_partial_calibration_preset_stays_loadable_and_matchable(self):
+        root = Path(__file__).resolve().parents[2]
+        full = yaml.safe_load(
+            (root / "configs" / "calibration_presets.yaml").read_text(encoding="utf-8"))
+        partial = {
+            "label": "本地标定",
+            "caption": "仅标定字段",
+            **{key: full["parameter2"][key] for key in CALIBRATION_KEYS},
+        }
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "calibration_presets.yaml"
+            path.write_text(yaml.safe_dump({"local_1229": partial}, allow_unicode=True),
+                            encoding="utf-8")
+            loaded = load_calibration_presets(path)
+        self.assertEqual(list(loaded), ["local_1229"])
+        active = dict(partial)
+        active.update(yaw_offset=0.1, pitch_offset=0.48, exposure_ms=10, gain=6)
+        active["ekf_p0_diag"] = full["parameter4"]["ekf_p0_diag"]
+        self.assertEqual(matching_calibration_id(active, loaded), "local_1229")
 
     def test_calibration_param_buttons_write_presets_and_restart(self):
         root = Path(__file__).resolve().parents[2]

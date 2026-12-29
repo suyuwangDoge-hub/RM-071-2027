@@ -171,12 +171,8 @@ def load_calibration_presets(path):
     for preset_id, preset in raw.items():
         if not isinstance(preset, dict) or not preset.get("label"):
             continue
-        if not all(
-                isinstance(preset.get(key), list) for key in CALIBRATION_KEYS + ("ekf_p0_diag",)):
-            continue
-        if not all(
-                isinstance(preset.get(key), (int, float))
-                for key in ("ekf_linear_accel_var", "ekf_angular_accel_var")):
+        # 仅含部分标定字段的本地自定义预设也要保留；未包含的字段沿用当前值。
+        if not all(isinstance(preset.get(key), list) for key in CALIBRATION_KEYS):
             continue
         presets[str(preset_id)] = preset
     return presets
