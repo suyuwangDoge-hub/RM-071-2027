@@ -36,8 +36,8 @@ T75 在下一轮（约 2 ms）使用新值。`取当前生成值` 把当前有�
 
 - **参数1**：旧标定，相机偏角 yaw-87.85 / pitch0.28 / roll2.68 degree，重投影误差 0.1615 px；
   `yaw_offset=-2.0°`、`pitch_offset=0.0°`。
-- **哨兵**（原参数2）：新标定，相机偏角 yaw-178.13 / pitch0.88 / roll0.96 degree，重投影误差 0.0844 px；
-  `yaw_offset=-178.0°`、`pitch_offset=0.4°`。
+- **哨兵**（原参数2）：2026-12-29 新标定，相机偏角 yaw0.70 / pitch1.49 / roll0.65 degree，
+  重投影误差未提供；`yaw_offset=0.1°`、`pitch_offset=0.48°`。
 - **果冻步兵**（参数3）：新标定，相机偏角 yaw0.44 / pitch0.48 / roll0.84 degree，
   重投影误差 0.1077 px；`yaw_offset=0.44°`、`pitch_offset=0.48°`，曝光 10 ms、增益 6 dB。
 - 每个预设还包含调参字段 `exposure_ms`、`gain`、`min_confidence`、`score_threshold`、

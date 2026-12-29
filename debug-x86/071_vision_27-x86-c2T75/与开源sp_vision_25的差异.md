@@ -76,8 +76,8 @@ CAN ID 取 `send_canid`，DLC=8。yaw/pitch 输入是度，按 `deg/57.3` 转 ra
 ### 标定参数1 / 哨兵 / 果冻步兵
 
 - 新增 `configs/calibration_presets.yaml`，保存旧标定（参数1）和新标定（参数2）的
-  五组数组、补偿角及调参字段（参数1: yaw_offset=-2.0/pitch_offset=0.0；参数2:
-  yaw_offset=-178.0/pitch_offset=0.4，并带 2026-12-28 Auto_debug 最优曝光/增益和 YOLOv5
+  五组数组、补偿角及调参字段（参数1: yaw_offset=-2.0/pitch_offset=0.0；哨兵/参数2:
+  2026-12-29 标定，yaw_offset=0.1/pitch_offset=0.48，并带 2026-12-28 Auto_debug 最优曝光/增益和 YOLOv5
   阈值）。窗口右上角增加“标定 参数1 哨兵 果冻步兵”按钮；点击会改写 `standard4_T75.yaml`
   的 `CALIBRATION_PRESET_BEGIN/END` 块、`yaw_offset`/`pitch_offset`、调参字段和 `calibration.yaml`
   的 PnP 内参，再走已有的 SIGTERM→重启流程让新标定生效。当前值只能匹配到某个预设时

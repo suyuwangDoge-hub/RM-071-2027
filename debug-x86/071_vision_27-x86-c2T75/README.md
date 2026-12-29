@@ -128,15 +128,15 @@ fixed_command:
 
 右上角另有 **标定 参数1 哨兵 果冻步兵** 三个可选中按钮（参数来自
 `configs/calibration_presets.yaml`）：**参数1** 是旧标定（yaw-87.85 / pitch0.28 /
-roll2.68 degree，重投影误差 0.1615 px），**哨兵**（原参数2）是 2026-12-27 新标定
-（yaw-178.13 / pitch0.88 / roll0.96 degree，重投影误差 0.0844 px）+ 2026-12-28
+roll2.68 degree，重投影误差 0.1615 px），**哨兵**（原参数2）是 2026-12-29 新标定
+（yaw0.70 / pitch1.49 / roll0.65 degree，重投影误差未提供）+ 2026-12-28
 i 机 `AutoTuning_20261228_024740` 的调参；**果冻步兵**（参数3）使用 2026-12-28 新标定
 （相机同理想情况的偏角 yaw0.44 / pitch0.48 / roll0.84 degree，重投影误差 0.1077 px），
 曝光 10 ms、增益 6 dB。点击按钮会改写
 `configs/standard4_T75.yaml` 的标定块、`yaw_offset`/`pitch_offset` 和调参字段
 `exposure_ms`/`gain`/`min_confidence`/`score_threshold`/`nms_threshold`/`use_traditional`/`use_roi`，
 同时更新 `configs/calibration.yaml` 的相机内参和 R_gimbal2imubody，然后重启 T75（配置只在启动时读入）。
-**参数1** 的补偿角是 Yaw `-2.0` / Pitch `0.0`，**哨兵** 是 Yaw `-178.0` / Pitch `0.4`，
+**参数1** 的补偿角是 Yaw `-2.0` / Pitch `0.0`，**哨兵** 是 Yaw `0.1` / Pitch `0.48`，
 **果冻步兵** 是 Yaw `0.44` / Pitch `0.48`。
 **哨兵** 的调参值为曝光 `12.5 ms`、增益 `16.9089 dB`、`min_confidence=0.75`（保持原值）、
 `score_threshold=0.20`、`nms_threshold=0.30`、`use_traditional=false`、`use_roi=false`。
