@@ -242,8 +242,9 @@ std::vector<Eigen::Vector4d> Target::armor_xyza_list() const
 
 bool Target::diverged() const
 {
-  auto r_ok = ekf_.x[8] > 0.05 && ekf_.x[8] < 0.5;
-  auto l_ok = ekf_.x[8] + ekf_.x[9] > 0.05 && ekf_.x[8] + ekf_.x[9] < 0.5;
+  // 2026-12-29: EKF 半径下限从 0.05 放宽到 0（区间 0~0.5，上下限都含）。
+  auto r_ok = ekf_.x[8] >= 0.0 && ekf_.x[8] <= 0.5;
+  auto l_ok = ekf_.x[8] + ekf_.x[9] >= 0.0 && ekf_.x[8] + ekf_.x[9] <= 0.5;
 
   if (r_ok && l_ok) return false;
 
