@@ -73,7 +73,7 @@ CAN ID 取 `send_canid`，DLC=8。yaw/pitch 输入是度，按 `deg/57.3` 转 ra
   不放在这个路径时桌面联动不会自动打开，但手动运行 `pose_communication_workbench.py`
   仍可用。
 
-### 标定参数1 / 哨兵1 / 果冻步兵 / 哨兵2
+### 标定参数1 / 哨兵1 / 果冻步兵 / 哨兵2 / 哨兵3
 
 - 新增 `configs/calibration_presets.yaml`，保存旧标定（参数1）和新标定（参数2）的
   五组数组、补偿角、调参字段、`ekf_p0_diag` 和两项过程噪声（参数1: yaw_offset=-2.0/pitch_offset=0.0；哨兵1/参数2:
@@ -82,7 +82,8 @@ CAN ID 取 `send_canid`，DLC=8。yaw/pitch 输入是度，按 `deg/57.3` 转 ra
   `[0.01, 0.01, 0.01, 0.01, 0.01, 0.01, 0.05, 4.0, 0.0009, 0.0001, 0.0001]`，过程噪声改为
   `ekf_linear_accel_var=0.25`、`ekf_angular_accel_var=4.0`；其中 `l/h` 保持 `0.0001` 的小先验。
   窗口右上角增加
-  “标定 参数1 哨兵1 果冻步兵 哨兵2”按钮；点击会改写 `standard4_T75.yaml`
+  参数5 哨兵3 与哨兵2 相同，只把 r 的初始方差从 `0.0009` 收紧到 `0.0004`，用于俯视试验。
+  “标定 参数1 哨兵1 果冻步兵 哨兵2 哨兵3”按钮；点击会改写 `standard4_T75.yaml`
   的 `CALIBRATION_PRESET_BEGIN/END` 块、`yaw_offset`/`pitch_offset`、调参字段、三项 EKF 配置和 `calibration.yaml`
   的 PnP 内参，再走已有的 SIGTERM→重启流程让新标定生效。当前值只能匹配到某个预设时
   该按钮选中；YOLOv5 的 score/NMS 阈值支持从 YAML 读取。

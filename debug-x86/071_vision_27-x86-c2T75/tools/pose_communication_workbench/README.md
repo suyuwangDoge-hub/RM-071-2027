@@ -32,7 +32,7 @@ T75 在下一轮（约 2 ms）使用新值。`取当前生成值` 把当前有�
 重新初始化；当前有多个 T75 实例时拒绝切换。切到固定值发送后 `fixed_command_port` 会监听
 9872，新的固定值输入和曲线随即可用。
 
-右上角还有 **标定 参数1 哨兵1 果冻步兵 哨兵2** 四个可选中按钮，预设数值在 `configs/calibration_presets.yaml`：
+右上角还有 **标定 参数1 哨兵1 果冻步兵 哨兵2 哨兵3** 五个可选中按钮，预设数值在 `configs/calibration_presets.yaml`：
 
 - **参数1**：旧标定，相机偏角 yaw-87.85 / pitch0.28 / roll2.68 degree，重投影误差 0.1615 px；
   `yaw_offset=-2.0°`、`pitch_offset=0.0°`。
@@ -45,6 +45,8 @@ T75 在下一轮（约 2 ms）使用新值。`取当前生成值` 把当前有�
   最后两项 `l` 半径差 / `h` 高度差保持 `0.0001` 先验；过程噪声改为
   `ekf_linear_accel_var=0.25`、`ekf_angular_accel_var=4.0`；其余三个预设保持旧值
   `[1, 64, 1, 64, 1, 64, 0.4, 100, 1, 0.0001, 0.0001]` 和 `100 / 400`。
+- **哨兵3**（参数5）：与哨兵2完全相同，只把 `ekf_p0_diag` 中的 r 初始方差从 `0.0009` 收紧到
+  `0.0004`（σ 3 cm→2 cm），用于测试微微俯视时抑制半径塌缩。
 - 每个预设还包含调参字段 `exposure_ms`、`gain`、`min_confidence`、`score_threshold`、
   `nms_threshold`、`use_traditional`、`use_roi` 和三项 EKF 配置。**哨兵1 / 哨兵2** 使用 2026-12-28 i 机
   `AutoTuning_20261228_024740` 最优值：`exposure_ms=12.5`、`gain=16.908899307250977`、
@@ -55,9 +57,9 @@ T75 在下一轮（约 2 ms）使用新值。`取当前生成值` 把当前有�
 点击会改写 `configs/standard4_T75.yaml` 的 `CALIBRATION_PRESET_BEGIN/END` 块及
 `yaw_offset`/`pitch_offset`、上述调参字段和三项 EKF 配置，并更新 `configs/calibration.yaml` 中的内参/畸变/
 `R_gimbal2imubody`，然后同样 SIGTERM 当前单实例 T75 并重启（标定只在启动时载入）。
-四个按钮互斥，选中项由当前 YAML 的五个标定数组、两项补偿角、调参字段和三项 EKF 配置与预设逐项比对决定；如果当前值
-是手改的其他标定，四个按钮都不选中。`detecting` 连续漏 2 帧才 `lost` 是 tracker 的全局逻辑，
-两版哨兵都使用。和模式切换共用同一个“正在切换”
+五个按钮互斥，选中项由当前 YAML 的五个标定数组、两项补偿角、调参字段和三项 EKF 配置与预设逐项比对决定；如果当前值
+是手改的其他标定，五个按钮都不选中。`detecting` 连续漏 2 帧才 `lost` 是 tracker 的全局逻辑，
+三版哨兵都使用。和模式切换共用同一个“正在切换”
 锁，多个实例时同样拒绝。`configs/calibration_presets.yaml` 在项目根目录下按
 `--config` 同目录查找。
 

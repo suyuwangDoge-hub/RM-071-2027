@@ -126,7 +126,7 @@ fixed_command:
 一个 T75 实例，若有多个实例会拒绝并提示。没有相机时切到“摄像头识别”日志会报
 `Not found camera!`，这是正常的硬件缺失提示。
 
-右上角另有 **标定 参数1 哨兵1 果冻步兵 哨兵2** 四个可选中按钮（参数来自
+右上角另有 **标定 参数1 哨兵1 果冻步兵 哨兵2 哨兵3** 五个可选中按钮（参数来自
 `configs/calibration_presets.yaml`）：**参数1** 是旧标定（yaw-87.85 / pitch0.28 /
 roll2.68 degree，重投影误差 0.1615 px），**哨兵1**（原哨兵/参数2）是 2026-12-29 新标定
 （yaw0.70 / pitch1.49 / roll0.65 degree，重投影误差未提供）+ 2026-12-28
@@ -136,19 +136,20 @@ i 机 `AutoTuning_20261228_024740` 的调参；**果冻步兵**（参数3）使�
 EKF 初始协方差对角线 `ekf_p0_diag` 改为
 `[0.01, 0.01, 0.01, 0.01, 0.01, 0.01, 0.05, 4.0, 0.0009, 0.0001, 0.0001]`
 （最后两项 `l` 半径差 / `h` 高度差保持 `0.0001` 先验方差），过程噪声使用
-`ekf_linear_accel_var=0.25`、`ekf_angular_accel_var=4.0`
+`ekf_linear_accel_var=0.25`、`ekf_angular_accel_var=4.0`；**哨兵3**（参数5）与哨兵2相同，
+只把 `r` 的 P0 从 `0.0009` 收紧到 `0.0004`（σ 3 cm→2 cm），用于俯视时抑制半径塌缩
 （其余三个预设为旧值 P0 `[1, 64, 1, 64, 1, 64, 0.4, 100, 1, 0.0001, 0.0001]`、过程噪声 `100 / 400`）。点击按钮会改写
 `configs/standard4_T75.yaml` 的标定块、`yaw_offset`/`pitch_offset` 和调参字段
 `exposure_ms`/`gain`/`min_confidence`/`score_threshold`/`nms_threshold`/`use_traditional`/`use_roi`
 以及 `ekf_p0_diag`/`ekf_linear_accel_var`/`ekf_angular_accel_var`，
 同时更新 `configs/calibration.yaml` 的相机内参和 R_gimbal2imubody，然后重启 T75（配置只在启动时读入）。
-**参数1** 的补偿角是 Yaw `-2.0` / Pitch `0.0`，**哨兵1 / 哨兵2** 是 Yaw `0.1` / Pitch `0.48`，
+**参数1** 的补偿角是 Yaw `-2.0` / Pitch `0.0`，**哨兵1 / 哨兵2 / 哨兵3** 是 Yaw `0.1` / Pitch `0.48`，
 **果冻步兵** 是 Yaw `0.44` / Pitch `0.48`。
-**哨兵1 / 哨兵2** 的调参值为曝光 `12.5 ms`、增益 `16.9089 dB`、`min_confidence=0.75`（保持原值）、
+**哨兵1 / 哨兵2 / 哨兵3** 的调参值为曝光 `12.5 ms`、增益 `16.9089 dB`、`min_confidence=0.75`（保持原值）、
 `score_threshold=0.20`、`nms_threshold=0.30`、`use_traditional=false`、`use_roi=false`。
 启动后按钮选中项按当前 YAML 的五项标定数组、两项补偿角、上述调参字段和三项 EKF 配置自动匹配，
-四个预设之外的手改值四个按钮都不选中。`detecting` 连续漏 2 帧才 `lost` 是 tracker 的全局逻辑，
-因此两版哨兵都使用这项容错；哨兵2 与哨兵1 的差别只有 EKF P0 和两项过程噪声。
+五个预设之外的手改值五个按钮都不选中。`detecting` 连续漏 2 帧才 `lost` 是 tracker 的全局逻辑，
+因此三版哨兵都使用这项容错；哨兵2 与哨兵1 的差别在 EKF P0 和两项过程噪声，哨兵3 与哨兵2 的差别只有 `r` 的 P0。
 
 监视窗口里，“上位机 → 下位机”的大号数值只有标注 **TX 快照 · 已提交** 时才是最近一次真正
 提交给 CAN 的帧；标注“这是上位机计算结果（未发送）”或“通信关闭”时只是待发送/计算值。

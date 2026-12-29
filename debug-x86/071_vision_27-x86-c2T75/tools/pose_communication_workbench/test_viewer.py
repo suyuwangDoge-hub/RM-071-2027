@@ -205,10 +205,12 @@ class ViewerTests(unittest.TestCase):
             self.assertEqual(w.calibration_id, "parameter2")
             self.assertTrue(w.parameter_buttons["parameter2"].isChecked())
             self.assertEqual(list(w.parameter_buttons),
-                             ["parameter1", "parameter2", "parameter3", "parameter4"])
+                             ["parameter1", "parameter2", "parameter3", "parameter4",
+                              "parameter5"])
             self.assertEqual(w.parameter_buttons["parameter2"].text(), "哨兵1")
             self.assertEqual(w.parameter_buttons["parameter3"].text(), "果冻步兵")
             self.assertEqual(w.parameter_buttons["parameter4"].text(), "哨兵2")
+            self.assertEqual(w.parameter_buttons["parameter5"].text(), "哨兵3")
             w._start_switch = Mock()
 
             # Real button click -> writes parameter1 block/pnp and requests restart.
@@ -292,9 +294,26 @@ class ViewerTests(unittest.TestCase):
             self.assertEqual(matching_calibration_id(changed4, w.calibration_presets),
                              "parameter4")
 
+            # 哨兵3 is sentry2 with only the initial r variance tightened.
+            w.parameter_buttons["parameter5"].click()
+            self.assertEqual(w._start_switch.call_count, 5)
+            self.assertEqual(w._start_switch.call_args[0], (True, "标定哨兵3"))
+            self.assertEqual(w.calibration_id, "parameter5")
+            changed5 = yaml.safe_load(
+                (folder / "standard4_T75.yaml").read_text(encoding="utf-8"))
+            p5 = w.calibration_presets["parameter5"]
+            for key in PRESET_KEYS:
+                if key != "ekf_p0_diag":
+                    self.assertEqual(changed5[key], changed4[key], key)
+            self.assertEqual(changed5["ekf_p0_diag"],
+                             [0.01, 0.01, 0.01, 0.01, 0.01, 0.01, 0.05, 4.0,
+                              0.0004, 1e-4, 1e-4])
+            self.assertEqual(matching_calibration_id(changed5, w.calibration_presets),
+                             "parameter5")
+
             # And back to parameter2 (哨兵1), restoring the original config exactly.
             w.parameter_buttons["parameter2"].click()
-            self.assertEqual(w._start_switch.call_count, 5)
+            self.assertEqual(w._start_switch.call_count, 6)
             self.assertEqual(w.calibration_id, "parameter2")
             self.assertEqual(yaml.safe_load(
                 (folder / "standard4_T75.yaml").read_text(encoding="utf-8")), original)
