@@ -1,0 +1,195 @@
+#include <algorithm>
+#include <chrono>
+#include <cmath>
+#include <filesystem>
+#include <fstream>
+#include <iostream>
+#include <iterator>
+#include <list>
+#include <stdexcept>
+#include <string>
+#include <thread>
+
+#include "tasks/auto_aim/aimer.hpp"
+#include "tasks/auto_aim/shooter.hpp"
+#include "tasks/auto_aim/target.hpp"
+
+namespace
+{
+constexpr double kPi = 3.14159265358979323846;
+
+void require(bool condition, const char * message)
+{
+  if (!condition) throw std::runtime_error(message);
+}
+
+void test_aimer_center_mode(const std::string & config_path)
+{
+  auto_aim::Aimer aimer(config_path);
+  const auto timestamp = std::chrono::steady_clock::now();
+
+  auto_aim::Target fast(4.0, 10.0, 0.2, 0.0);
+  std::list<auto_aim::Target> fast_targets{fast};
+  auto fast_command = aimer.aim(fast_targets, timestamp, 23.0, false);
+  require(fast_command.control, "high-speed target should produce a command");
+  require(aimer.debug.center_aim, "high-speed four-armor target should use center aim");
+  require(aimer.debug_aim_point.valid, "center aim point should be valid");
+  require(
+    std::abs(aimer.debug_aim_point.xyza.x() - 4.0) < 1e-6 &&
+      std::abs(aimer.debug_aim_point.xyza.y()) < 1e-6,
+    "center aim must stay on the chassis center, not an armor offset");
+
+  auto_aim::Target slow(4.0, 5.0, 0.2, 0.0);
+  std::list<auto_aim::Target> slow_targets{slow};
+  aimer.aim(slow_targets, timestamp, 23.0, false);
+  require(!aimer.debug.center_aim, "low-speed target should fall back to armor aim");
+  require(
+    aimer.debug_aim_point.xyza.x() < 3.95,
+    "low-speed fallback should aim at an armor position");
+}
+
+// 用真实 Target + Shooter 做无硬件回归：目标中心在原点前方 4 m，以 10 rad/s 旋转。
+// Aimer 的公开调试量在这里手动填成“中心瞄准解”，只验证 Shooter 的未来时刻判定与资格状态机。
+struct ShooterSimulation
+{
+  auto_aim::Target simulated;
+  auto_aim::Aimer aimer;
+  io::Command command{true, false, 0.0, 0.0, 0.0};
+  Eigen::Vector3d gimbal = Eigen::Vector3d::Zero();
+
+  explicit ShooterSimulation(const std::string & config_path)
+  : simulated(4.0, 10.0, 0.2, 0.0), aimer(config_path)
+  {
+  }
+
+  bool step(auto_aim::Shooter & shooter, std::chrono::steady_clock::time_point now)
+  {
+    simulated.predict(now);
+
+    aimer.debug = {};
+    aimer.debug.image_time = now;
+    aimer.debug.base_time = now + std::chrono::milliseconds(15);
+    aimer.debug.prediction_time = now + std::chrono::milliseconds(189);
+    aimer.debug.status = 3;
+    aimer.debug.center_aim = true;
+    aimer.debug_aim_point.valid = true;
+    aimer.debug_aim_point.xyza = Eigen::Vector4d{4.0, 0.0, 0.0, 0.0};
+
+    std::list<auto_aim::Target> targets{simulated};
+    const bool fired = shooter.shoot(command, aimer, targets, gimbal);
+    command.shoot = fired;
+    return fired;
+  }
+
+};
+
+std::string make_auto_fire_config(const std::string & config_path)
+{
+  std::ifstream input(config_path, std::ios::binary);
+  require(input.good(), "cannot open T75 config");
+  const std::string original((std::istreambuf_iterator<char>(input)), std::istreambuf_iterator<char>());
+  const std::string needle = "auto_fire: false";
+  const auto position = original.find(needle);
+  require(position != std::string::npos, "T75 config must contain auto_fire: false");
+  std::string changed = original;
+  changed.replace(position, needle.size(), "auto_fire: true ");
+  const auto output_path =
+    std::filesystem::temp_directory_path() / "c2t75_2_precise_fire_test.yaml";
+  std::ofstream output(output_path, std::ios::binary);
+  output << changed;
+  output.close();
+  return output_path.string();
+}
+
+void test_shooter_without_firing(const std::string & config_path)
+{
+  ShooterSimulation simulation(config_path);
+  auto_aim::Shooter shooter(config_path);
+  require(!shooter.debug().center_aim, "debug must be empty before the first cycle");
+
+  const auto start = std::chrono::steady_clock::now();
+  const auto deadline = start + std::chrono::milliseconds(1200);
+  auto next = start;
+  int ready_cycles = 0;
+  bool saw_blocked_after_fire = false;
+  while (next < deadline) {
+    const auto now = std::chrono::steady_clock::now();
+    const bool fired = simulation.step(shooter, now);
+    require(!fired, "auto_fire=false must never return shoot=true");
+    require(!simulation.command.shoot, "auto_fire=false must never set command.shoot");
+    if (shooter.debug().ready) ++ready_cycles;
+    if (shooter.debug().already_fired) saw_blocked_after_fire = true;
+    next += std::chrono::milliseconds(2);
+    std::this_thread::sleep_until(next);
+  }
+
+  require(ready_cycles > 0, "alignment window should produce precise_ready with auto_fire=false");
+  require(!saw_blocked_after_fire, "no plate may be latched while firing is disabled");
+}
+
+void test_shooter_one_trigger_per_plate(const std::string & config_path)
+{
+  const auto auto_fire_config = make_auto_fire_config(config_path);
+  ShooterSimulation simulation(auto_fire_config);
+  auto_aim::Shooter shooter(auto_fire_config);
+
+  const auto start = std::chrono::steady_clock::now();
+  const auto deadline = start + std::chrono::milliseconds(1400);
+  auto next = start;
+  int shots = 0;
+  int pulse_cycles = 0;
+  int max_pulse_cycles = 0;
+  int blocked_cycles = 0;
+  int previous_armor = -1;
+  bool previous_fired = false;
+
+  while (next < deadline) {
+    const auto now = std::chrono::steady_clock::now();
+    const bool fired = simulation.step(shooter, now);
+    if (fired) {
+      ++pulse_cycles;
+      if (!previous_fired) {
+        ++shots;
+        const int armor = shooter.debug().armor_id;
+        require(shooter.debug().ready, "firing cycle must have all gates ready");
+        require(armor >= 0 && armor < 4, "firing cycle must identify a valid armor");
+        require(previous_armor != armor, "the same armor must not trigger twice in a row");
+        previous_armor = armor;
+      }
+    } else {
+      max_pulse_cycles = std::max(max_pulse_cycles, pulse_cycles);
+      pulse_cycles = 0;
+      if (shooter.debug().already_fired) ++blocked_cycles;
+    }
+    previous_fired = fired;
+    next += std::chrono::milliseconds(2);
+    std::this_thread::sleep_until(next);
+  }
+  max_pulse_cycles = std::max(max_pulse_cycles, pulse_cycles);
+
+  std::error_code ignored;
+  std::filesystem::remove(auto_fire_config, ignored);
+
+  require(shots >= 4, "a 10 rad/s target should get one trigger per plate over 1.4 s");
+  require(blocked_cycles > 0, "already-fired latch should be observable");
+  require(max_pulse_cycles >= 1 && max_pulse_cycles <= 5, "fire pulse width out of expected range");
+}
+}  // namespace
+
+int main(int argc, char ** argv)
+{
+  if (argc != 2) {
+    std::cerr << "usage: precise_aim_test <standard4_T75.yaml>\n";
+    return 2;
+  }
+  try {
+    test_aimer_center_mode(argv[1]);
+    test_shooter_without_firing(argv[1]);
+    test_shooter_one_trigger_per_plate(argv[1]);
+  } catch (const std::exception & error) {
+    std::cerr << "precise_aim_test failed: " << error.what() << '\n';
+    return 1;
+  }
+  std::cout << "precise_aim_test passed\n";
+  return 0;
+}

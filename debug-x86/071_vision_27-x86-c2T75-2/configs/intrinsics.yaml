@@ -1,0 +1,9 @@
+# Chessboard INNER corners: 12 x 9 squares, 11 x 8 inner corners.
+pattern_cols: 11
+pattern_rows: 8
+center_distance_mm: 10
+
+# 机械参考点在云台坐标系中的位置
+# 单位：m，正方向依据实际云台坐标系定义
+# 尚未完成机械标定
+muzzle_translation_gimbal: [0.0, 0.0, 0.0]

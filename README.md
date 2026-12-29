@@ -16,7 +16,8 @@ RM-071-2027/
 │   └── sp_25-main-3-02/         # 上科大 AX650（aarch64）+ 与开源差异.md
 ├── debug-x86/                   # 调试线（x86 虚拟机 / aarch64 Jetson）
 │   ├── Auto_debug/              # 相机+YOLO 自动寻参 + 会话录制 + 与开源差异.md
-│   └── 071_vision_27-x86-c2T75/ # T75 实时监视 + 在线补偿 + 固定值发送 + 模式切换
+│   ├── 071_vision_27-x86-c2T75/ # T75 实时监视 + 在线补偿 + 固定值发送 + 模式切换
+│   └── 071_vision_27-x86-c2T75-2/ # C2T75 派生：瞄装甲板/瞄中心点精准中心击打
 ├── CHANGELOG.md                 # 版本脉络：每次改动从哪版改/改了什么/跑在哪台/提交号
 ├── 代码脉络图.md                 # 全仓库血缘/分类/重复副本总图
 └── 版本差异详解.md               # 主线各版逐文件差异
@@ -38,8 +39,12 @@ bash run_phase1.sh
 
 运行 C2 时进入 `x86/071_vision_27-x86-c2`，执行同名构建与启动命令。两版均为识别实验；NUC 上 C2 的 9 轮测试触及 CPU 110°C 热上限，持续部署还需散热与长时间验证。
 
-注意：x86 主线与 C1/C2 目录的 CMakeLists 硬编码 `OpenVINO_DIR=/opt/intel/openvino_2024.6.0/runtime/cmake/`；若目标机安装路径不同，需按实际环境配置。debug-x86 的 Auto_debug 与 071_vision_27-x86-c2T75 已用 `if(NOT OpenVINO_DIR)` 兜底。
+注意：x86 主线与 C1/C2 目录的 CMakeLists 硬编码 `OpenVINO_DIR=/opt/intel/openvino_2024.6.0/runtime/cmake/`；若目标机安装路径不同，需按实际环境配置。debug-x86 的 Auto_debug、071_vision_27-x86-c2T75 与 071_vision_27-x86-c2T75-2 已用 `if(NOT OpenVINO_DIR)` 兜底。
 
 ## debug-x86/071_vision_27-x86-c2T75
 
 这是一条独立的 T75 实时调试分支，x86_64 Ubuntu 22.04 与 NVIDIA Jetson Orin NX（aarch64 Ubuntu 22.04）都已编译运行。新小电脑从 clone 到编译、启动、udev 权限、可选 CAN 发送、实时窗口和模式按钮的完整步骤见 [该目录 README](debug-x86/071_vision_27-x86-c2T75/README.md)。
+
+## debug-x86/071_vision_27-x86-c2T75-2
+
+该目录由 C2T75 完整复制，新增“高转速四装甲目标保持车体中心瞄准、按预计命中时刻的装甲板位置延迟触发”的精准中心击打；工作台提供“瞄装甲板 / 瞄中心点 / 固定值发送”三模式。旧标定、坐标变换与 `io/` 通信实现保持不变，默认仍 `auto_fire:false`。完整说明见 [该目录精准中心击打说明](debug-x86/071_vision_27-x86-c2T75-2/docs/C2T75-2-精准中心击打.md) 与 [版本说明](debug-x86/071_vision_27-x86-c2T75-2/版本说明.md)。
