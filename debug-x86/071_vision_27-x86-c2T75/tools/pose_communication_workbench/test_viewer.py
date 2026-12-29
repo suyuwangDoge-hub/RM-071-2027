@@ -284,9 +284,9 @@ class ViewerTests(unittest.TestCase):
                 self.assertEqual(changed4[key], p4[key], key)
             self.assertEqual(changed4["ekf_p0_diag"],
                              [0.01, 0.01, 0.01, 0.01, 0.01, 0.01, 0.05, 4.0,
-                              0.0009, 1e-3, 1e-3])
-            self.assertEqual(changed4["ekf_linear_accel_var"], 1.0)
-            self.assertEqual(changed4["ekf_angular_accel_var"], 25.0)
+                              0.0009, 1e-4, 1e-4])
+            self.assertEqual(changed4["ekf_linear_accel_var"], 0.25)
+            self.assertEqual(changed4["ekf_angular_accel_var"], 4.0)
             for key in CALIBRATION_KEYS + ("yaw_offset", "pitch_offset") + TUNING_KEYS:
                 self.assertEqual(changed4[key], original[key], key)
             self.assertEqual(matching_calibration_id(changed4, w.calibration_presets),

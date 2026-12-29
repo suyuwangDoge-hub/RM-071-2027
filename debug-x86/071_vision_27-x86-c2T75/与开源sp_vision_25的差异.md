@@ -79,9 +79,9 @@ CAN ID 取 `send_canid`，DLC=8。yaw/pitch 输入是度，按 `deg/57.3` 转 ra
   五组数组、补偿角、调参字段、`ekf_p0_diag` 和两项过程噪声（参数1: yaw_offset=-2.0/pitch_offset=0.0；哨兵1/参数2:
   2026-12-29 标定，yaw_offset=0.1/pitch_offset=0.48，并带 2026-12-28 Auto_debug 最优曝光/增益和 YOLOv5
   阈值）；参数4 哨兵2 与哨兵1 同标定/调参，只把编号机器人 EKF 初始 `ekf_p0_diag` 改为
-  `[0.01, 0.01, 0.01, 0.01, 0.01, 0.01, 0.05, 4.0, 0.0009, 0.001, 0.001]`，过程噪声改为
-  `ekf_linear_accel_var=1.0`、`ekf_angular_accel_var=25.0`；其中 `l/h` 的先验方差从旧预设的
-  `0.0001` 放宽到 `0.001`，允许估计小幅半径差和高度差。窗口右上角增加
+  `[0.01, 0.01, 0.01, 0.01, 0.01, 0.01, 0.05, 4.0, 0.0009, 0.0001, 0.0001]`，过程噪声改为
+  `ekf_linear_accel_var=0.25`、`ekf_angular_accel_var=4.0`；其中 `l/h` 保持 `0.0001` 的小先验。
+  窗口右上角增加
   “标定 参数1 哨兵1 果冻步兵 哨兵2”按钮；点击会改写 `standard4_T75.yaml`
   的 `CALIBRATION_PRESET_BEGIN/END` 块、`yaw_offset`/`pitch_offset`、调参字段、三项 EKF 配置和 `calibration.yaml`
   的 PnP 内参，再走已有的 SIGTERM→重启流程让新标定生效。当前值只能匹配到某个预设时

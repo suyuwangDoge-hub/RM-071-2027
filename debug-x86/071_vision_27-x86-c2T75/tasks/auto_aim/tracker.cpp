@@ -311,7 +311,7 @@ bool Tracker::set_target(std::list<Armor> & armors, std::chrono::steady_clock::t
 
   else {
     // 编号机器人：4 块小装甲板。r/l(半径差)/h(高度差) 均可用观测估计；
-    // 初始灵敏度由 ekf_p0_diag 控制（旧预设 l/h=1e-4，哨兵2 l/h=1e-3 以容纳小幅几何差异）。
+    // 初始灵敏度由 ekf_p0_diag 控制（当前各预设 l/h 均为 1e-4，保持几何稳定）。
     target_ = Target(armor, t, 0.2, 4, p0_normal_, noise_);
   }
 
