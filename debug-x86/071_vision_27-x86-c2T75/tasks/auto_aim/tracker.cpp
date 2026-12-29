@@ -296,7 +296,8 @@ bool Tracker::set_target(std::list<Armor> & armors, std::chrono::steady_clock::t
   solver_.solve(armor);
 
   // 根据兵种优化初始化参数
-  // 2027 规则：所有编号机器人（哨兵/1~5 号）统一 4 块小装甲板，半径差/高度差固定为 0。
+  // 2027 规则：所有编号机器人（哨兵/1~5 号）统一 4 块小装甲板；
+  // l/h 的初始值固定为 0，初始灵敏度由 ekf_p0_diag 控制，允许估计小幅几何差异。
 
   if (armor.name == ArmorName::outpost) {
     Eigen::VectorXd P0_dig{{1, 64, 1, 64, 1, 81, 0.4, 100, 1e-4, 0, 0}};
@@ -309,7 +310,8 @@ bool Tracker::set_target(std::list<Armor> & armors, std::chrono::steady_clock::t
   }
 
   else {
-    // 编号机器人：4 块小装甲板。r 仍可估计；l(半径差)/h(高度差) 固定为 0（方差 1e-4 不再估计）。
+    // 编号机器人：4 块小装甲板。r/l(半径差)/h(高度差) 均可用观测估计；
+    // 初始灵敏度由 ekf_p0_diag 控制（旧预设 l/h=1e-4，哨兵2 l/h=1e-3 以容纳小幅几何差异）。
     target_ = Target(armor, t, 0.2, 4, p0_normal_, noise_);
   }
 
