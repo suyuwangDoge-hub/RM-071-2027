@@ -267,8 +267,15 @@ class ViewerTests(unittest.TestCase):
             for name in ("standard4_T75.yaml", "calibration.yaml",
                          "calibration_presets.yaml"):
                 shutil.copy2(root / "configs" / name, folder / name)
+            # This test starts from parameter2 regardless of the repository's
+            # current active preset (which may follow robot tuning changes).
+            presets = load_calibration_presets(folder / "calibration_presets.yaml")
+            cfg_path = folder / "standard4_T75.yaml"
+            cfg_path.write_text(
+                set_calibration_in_text(cfg_path.read_text(encoding="utf-8"), presets["parameter2"]),
+                encoding="utf-8")
             cfg = dict(self.cfg)
-            cfg["path"] = str(folder / "standard4_T75.yaml")
+            cfg["path"] = str(cfg_path)
             w = Workbench(cfg, folder, LatestQueue(), [])
             self.addCleanup(w.close)
             original = yaml.safe_load(

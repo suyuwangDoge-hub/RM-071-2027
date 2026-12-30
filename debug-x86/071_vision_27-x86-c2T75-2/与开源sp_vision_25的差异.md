@@ -22,7 +22,12 @@
 - 新增 `precise_fire` 配置：高转速四装甲编号机保持车体中心瞄准，按预计命中时刻的装甲板位置
   决定开火；低转速和非四板目标自动回退原瞄准/原 Shooter。
 - 沿用现有 yaw/pitch 与 `shoot` 字段，不扩 CAN 协议；不新增每次击打的延迟线程。
-- 默认仍 `auto_fire: false`。新增几何单测和调试字段，详细说明见
+- 2026-12-30 后续：目标约 0.5 转/秒，门槛按 0.39 转/秒设为
+  `precise_fire.min_angular_speed: 2.45`（rad/s），`auto_fire` 改为 `true`；最终没有新增停火联锁或 `legacy_fire_fallback`，
+  未进入中心模式时由原 Shooter 按 `auto_fire` 决定。EKF 默认 P0/Q 对齐哨兵3
+  （`x/y/vx/vy/z/vz` 等平移中心仍有厘米级/厘米每秒级估计噪声；015 重放 x/y σ≈2.8/2.4 cm、
+  vx/vy≈1.2/1.3 cm/s，不是数学常数）。该配置已同步到 i 并重启 T75（08:18:21，PID 29684）；
+  未做受控实弹验证。新增几何单测和调试字段，详细说明见
   [docs/C2T75-2-精准中心击打.md](docs/C2T75-2-精准中心击打.md)。
 
 ## 2026-12-27 本版新增 / 修改
@@ -111,7 +116,8 @@ CAN ID 取 `send_canid`，DLC=8。yaw/pitch 输入是度，按 `deg/57.3` 转 ra
 
 ## 未改 / 限制
 
-- 未改 YOLO 模型、置信度 0.75、PnP、EKF 数学参数；未改 `auto_fire: false`。
+- 未改 YOLO 模型、置信度 0.75、PnP 和 EKF 方程；2026-12-30 把默认 EKF P0/Q 对齐哨兵3，
+  并把 `auto_fire` 改为 `true`；没有额外的停火联锁。
 - 固定值模式不创建 Session 录像/诊断包；它用 5 字段 `io::Command` 直接发，不经
   Aimer/Shooter。`auto_fire` 不会覆盖固定的 `shoot`。
 - 模式按钮的切换会结束当前 T75 再重启（相机瞄准模式需重新初始化相机/模型）；有多个

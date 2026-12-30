@@ -39,7 +39,23 @@ void test_aimer_center_mode(const std::string & config_path)
       std::abs(aimer.debug_aim_point.xyza.y()) < 1e-6,
     "center aim must stay on the chassis center, not an armor offset");
 
-  auto_aim::Target slow(4.0, 5.0, 0.2, 0.0);
+  // 目标约 0.5 转/秒；默认门槛 0.39 转/秒 = 0.39 * 2*pi ≈ 2.45 rad/s。
+  auto_aim::Target half_rps(4.0, kPi, 0.2, 0.0);
+  std::list<auto_aim::Target> half_rps_targets{half_rps};
+  aimer.aim(half_rps_targets, timestamp, 23.0, false);
+  require(aimer.debug.center_aim, "0.5 rev/s target should enter center aim");
+
+  auto_aim::Target threshold_rps(4.0, 0.39 * 2 * kPi, 0.2, 0.0);
+  std::list<auto_aim::Target> threshold_rps_targets{threshold_rps};
+  aimer.aim(threshold_rps_targets, timestamp, 23.0, false);
+  require(aimer.debug.center_aim, "0.39 rev/s target should enter center aim at the threshold");
+
+  auto_aim::Target below_threshold_rps(4.0, 0.38 * 2 * kPi, 0.2, 0.0);
+  std::list<auto_aim::Target> below_threshold_targets{below_threshold_rps};
+  aimer.aim(below_threshold_targets, timestamp, 23.0, false);
+  require(!aimer.debug.center_aim, "0.38 rev/s target should fall back to armor aim");
+
+  auto_aim::Target slow(4.0, 1.0, 0.2, 0.0);
   std::list<auto_aim::Target> slow_targets{slow};
   aimer.aim(slow_targets, timestamp, 23.0, false);
   require(!aimer.debug.center_aim, "low-speed target should fall back to armor aim");
@@ -83,18 +99,25 @@ struct ShooterSimulation
 
 };
 
-std::string make_auto_fire_config(const std::string & config_path)
+std::string make_auto_fire_config(const std::string & config_path, bool enabled)
 {
   std::ifstream input(config_path, std::ios::binary);
   require(input.good(), "cannot open T75 config");
   const std::string original((std::istreambuf_iterator<char>(input)), std::istreambuf_iterator<char>());
-  const std::string needle = "auto_fire: false";
-  const auto position = original.find(needle);
-  require(position != std::string::npos, "T75 config must contain auto_fire: false");
+  const std::string from = enabled ? "auto_fire: false" : "auto_fire: true";
+  const std::string to = enabled ? "auto_fire: true " : "auto_fire: false ";
+  std::string needle = from;
+  auto position = original.find(needle);
+  if (position == std::string::npos) {
+    needle = to;
+    position = original.find(needle);
+  }
+  require(position != std::string::npos, "T75 config must contain auto_fire");
   std::string changed = original;
-  changed.replace(position, needle.size(), "auto_fire: true ");
+  changed.replace(position, needle.size(), to);
   const auto output_path =
-    std::filesystem::temp_directory_path() / "c2t75_2_precise_fire_test.yaml";
+    std::filesystem::temp_directory_path() /
+    (enabled ? "c2t75_2_precise_fire_true.yaml" : "c2t75_2_precise_fire_false.yaml");
   std::ofstream output(output_path, std::ios::binary);
   output << changed;
   output.close();
@@ -103,8 +126,9 @@ std::string make_auto_fire_config(const std::string & config_path)
 
 void test_shooter_without_firing(const std::string & config_path)
 {
-  ShooterSimulation simulation(config_path);
-  auto_aim::Shooter shooter(config_path);
+  const auto no_fire_config = make_auto_fire_config(config_path, false);
+  ShooterSimulation simulation(no_fire_config);
+  auto_aim::Shooter shooter(no_fire_config);
   require(!shooter.debug().center_aim, "debug must be empty before the first cycle");
 
   const auto start = std::chrono::steady_clock::now();
@@ -125,11 +149,13 @@ void test_shooter_without_firing(const std::string & config_path)
 
   require(ready_cycles > 0, "alignment window should produce precise_ready with auto_fire=false");
   require(!saw_blocked_after_fire, "no plate may be latched while firing is disabled");
+  std::error_code ignored;
+  std::filesystem::remove(no_fire_config, ignored);
 }
 
 void test_shooter_one_trigger_per_plate(const std::string & config_path)
 {
-  const auto auto_fire_config = make_auto_fire_config(config_path);
+  const auto auto_fire_config = make_auto_fire_config(config_path, true);
   ShooterSimulation simulation(auto_fire_config);
   auto_aim::Shooter shooter(auto_fire_config);
 
@@ -142,12 +168,17 @@ void test_shooter_one_trigger_per_plate(const std::string & config_path)
   int blocked_cycles = 0;
   int previous_armor = -1;
   bool previous_fired = false;
+  std::chrono::steady_clock::time_point pulse_started_at{};
+  double max_pulse_duration_s = 0.0;
 
   while (next < deadline) {
     const auto now = std::chrono::steady_clock::now();
     const bool fired = simulation.step(shooter, now);
     if (fired) {
       ++pulse_cycles;
+      if (!previous_fired) pulse_started_at = now;
+      max_pulse_duration_s =
+        std::max(max_pulse_duration_s, std::chrono::duration<double>(now - pulse_started_at).count());
       if (!previous_fired) {
         ++shots;
         const int armor = shooter.debug().armor_id;
@@ -172,8 +203,11 @@ void test_shooter_one_trigger_per_plate(const std::string & config_path)
 
   require(shots >= 4, "a 10 rad/s target should get one trigger per plate over 1.4 s");
   require(blocked_cycles > 0, "already-fired latch should be observable");
-  require(max_pulse_cycles >= 1 && max_pulse_cycles <= 5, "fire pulse width out of expected range");
+  require(max_pulse_cycles >= 1, "fire pulse should span at least one command cycle");
+  // 产品逻辑用 4 ms 时间窗，不依赖循环次数；VM 追帧时同一时间窗内可能采到多个周期。
+  require(max_pulse_duration_s <= 0.02, "fire pulse duration out of expected range");
 }
+
 }  // namespace
 
 int main(int argc, char ** argv)

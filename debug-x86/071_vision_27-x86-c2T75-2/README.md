@@ -7,10 +7,12 @@
 本说明适用于 `mt_auto_aim_debug`。从本工程根目录启动，默认读取 [configs/standard4_T75.yaml](configs/standard4_T75.yaml)。通信和无通信共用这一份配置。
 
 本目录是 `debug-x86` 的 T75 实时调试分支（仓库路径
-`debug-x86/071_vision_27-x86-c2T75-2`）。仓库内置的默认配置是当前 i 小电脑的复现状态：
-`communication_enabled: true`、`fixed_command.enabled: false`、`require_status_feedback: false`，
-启动即进入“瞄中心点”并允许实际 CAN 发送（仍需 CAN 反馈有效）。没有相机时可在窗口点
-“固定值发送”切到无相机固定值模式，或把 `fixed_command.enabled` 改成 `true`。
+`debug-x86/071_vision_27-x86-c2T75-2`）。仓库内置的默认配置已在 2026-12-30 08:18 同步到
+i 的活动目录并启动 T75：`communication_enabled: true`、`fixed_command.enabled: false`、
+`require_status_feedback: false`、`auto_fire: true`、`precise_fire.enabled: true`、
+`precise_fire.min_angular_speed: 2.45`（门槛 0.39 转/秒）。启动即进入“瞄中心点”，允许实际 CAN 发送（仍需 CAN
+反馈有效），并按配置打开自动开火。没有相机时可在窗口点“固定值发送”切到无相机固定值模式，
+或把 `fixed_command.enabled` 改成 `true`。
 
 | 配置项 | 默认值 | 作用 |
 |---|---|---|
@@ -21,9 +23,18 @@
 | `communication_enabled` | `true` | 本仓库复现默认打开 CAN、接收下位机数据并允许发送。设为 `false` 时只关闭下位机通信；上位机数据仍实时计算和显示，反馈一栏显示“没有下位机”。 |
 | `fixed_command.enabled` | `false` | 本仓库复现默认使用相机瞄准（`precise_fire.enabled: true` 时为“瞄中心点”，否则为“瞄装甲板”）；设为 `true`（或点界面“固定值发送”）进入无相机固定值模式。 |
 | `require_status_feedback` | `false` | i 这台当前只按 `0x100` 四元数校验反馈，缺 `0x101` 状态帧也允许 IMU/TX（弹速用 23 m/s 回退）。设为 `true` 则必须同时收到 0x100 和 0x101。 |
-| `auto_fire` | `false` | 保持自动发射关闭。开启通信时仍可能发送云台指令。 |
+| `auto_fire` | `true` | 已按要求开启自动发射。中心模式下仍受精准触发门控；退出中心模式（如启动收敛、丢目标、转速低于门槛）时走原装甲板 Shooter，`auto_fire: true` 时按原逻辑允许发弹，没有额外的停火联锁。 |
 | `precise_fire.enabled` | `true` | 高转速四装甲编号机改为中心瞄准 + 未来命中时刻触发；低转速和非四板目标自动回退旧逻辑。 |
+| `precise_fire.min_angular_speed` | `2.45` | 中心模式转速门槛（rad/s，绝对值）：0.39 转/秒 = 2.4504 rad/s。目标约 0.5 转/秒 = 3.1416 rad/s 高于门槛；0.4 转/秒 = 2.513 rad/s 也在门槛上；0.38 转/秒会回退旧瞄法。0.5 转/秒是目标转速，不是门槛值。 |
+| 编号机 EKF 初始/过程噪声 | 哨兵3 | `ekf_p0_diag: [0.01, 0.01, 0.01, 0.01, 0.01, 0.01, 0.05, 4.0, 0.0004, 0.0001, 0.0001]`，`ekf_linear_accel_var: 0.25`、`ekf_angular_accel_var: 4.0`；只改初始/过程噪声，不改 EKF 方程或观测模型。 |
 | `record_mode` / `session_recording.enabled` | `video` / `true` | 保存诊断录像、Session 和工作台 ZIP。 |
+
+0.5 转/秒固定靶的中心估计仍会有厘米级、厘米每秒级抖动：015 包的离线重放中，当前默认
+（哨兵3）的 EKF 平移中心 x/y 标准差约 **2.8/2.4 cm**，vx/vy 约 **1.2/1.3 cm/s**，
+z 约 **2.1 mm**、vz 约 **1.9 mm/s**。门槛只控制是否进入中心模式，不会把 EKF 的
+xyz/vxvyvz 变成常数。更硬的 `ekf_linear_accel_var: 0.001` + 速度初值 `0.0001` 在 015
+重放中可把 x/y 降到约 1.1/1.0 cm、vx/vy 降到约 2 mm/s，但会明显拖慢运动目标、且与现有
+五个标定预设不匹配，因此没有作为默认；固定靶硬锁若需要，建议单建预设并重新验证。
 
 ## 从零复现（换另一台小电脑）
 
