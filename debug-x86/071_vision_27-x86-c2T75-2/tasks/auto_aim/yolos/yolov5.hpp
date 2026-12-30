@@ -16,7 +16,8 @@ namespace auto_aim
 class YOLOV5 : public YOLOBase
 {
 public:
-  YOLOV5(const std::string & config_path, bool debug);
+  YOLOV5(const std::string & config_path, bool debug,
+         InferenceRole role = InferenceRole::detect);
 
   void set_diagnostics(bool enabled) override;
   nlohmann::json diagnostics() const override { return diagnostics_; }

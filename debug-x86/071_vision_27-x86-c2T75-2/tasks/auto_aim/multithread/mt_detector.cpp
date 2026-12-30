@@ -2,6 +2,8 @@
 
 #include <yaml-cpp/yaml.h>
 
+#include "tasks/auto_aim/inference_device.hpp"
+
 #include <algorithm>
 #include <functional>
 #include <limits>
@@ -51,7 +53,7 @@ private:
 
 MultiThreadDetector::MultiThreadDetector(const std::string & config_path, bool debug,
                                          unsigned request_count)
-: yolo_(config_path, debug)
+: yolo_(config_path, debug, InferenceRole::postprocess_only)
 {
   if (request_count < 1 || request_count > 2)
     throw std::invalid_argument("infer_request_count must be 1 or 2");
@@ -80,13 +82,21 @@ MultiThreadDetector::MultiThreadDetector(const std::string & config_path, bool d
     .scale(255.0);
 
   model = ppp.build();
-  compiled_model_ = core_->compile_model(
-    model, device_, ov::hint::performance_mode(ov::hint::PerformanceMode::THROUGHPUT));
-  for (unsigned i = 0; i < request_count; ++i) {
-    auto slot = std::make_unique<RequestSlot>();
-    slot->request = std::make_unique<OpenVinoInferenceRequest>(compiled_model_.create_infer_request());
-    slots_.push_back(std::move(slot));
-  }
+  device_ = initialize_inference(
+    device_, yaml["npu_cpu_fallback"].as<bool>(false), [&](const std::string & device) {
+      using Mode = ov::hint::PerformanceMode;
+      const auto hint = device == "NPU" ? Mode::LATENCY : Mode::THROUGHPUT;
+      auto compiled = core_->compile_model(model, device, ov::hint::performance_mode(hint));
+      // Publish the pool only after every request was created on the same device.
+      std::vector<std::unique_ptr<RequestSlot>> slots;
+      for (unsigned i = 0; i < request_count; ++i) {
+        auto slot = std::make_unique<RequestSlot>();
+        slot->request = std::make_unique<OpenVinoInferenceRequest>(compiled.create_infer_request());
+        slots.push_back(std::move(slot));
+      }
+      compiled_model_ = std::move(compiled);
+      slots_ = std::move(slots);
+    });
 
   tools::logger()->info("[MultiThreadDetector] initialized !");
 }
@@ -200,6 +210,7 @@ nlohmann::json MultiThreadDetector::diagnostics() const
     {"stop_active_unprocessed_frames", stop_active_unprocessed_.load()},
     {"stop_completed_unprocessed_frames", stop_completed_unprocessed_.load()},
     {"stopping", stopping_}, {"shutdown_complete", shutdown_complete_}, {"queue_capacity", 1},
+    {"inference_device", device_},
     {"queue_policy", "latest_pending_overwrite"}, {"infer_request_count", slots_.size()},
     {"push_unaccounted_frames", push_unaccounted},
     {"slot_unaccounted_frames", slot_unaccounted},

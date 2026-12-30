@@ -3,6 +3,8 @@
 #include <fmt/chrono.h>
 #include <yaml-cpp/yaml.h>
 
+#include "tasks/auto_aim/inference_device.hpp"
+
 #include <filesystem>
 #include <chrono>
 #include <stdexcept>
@@ -34,7 +36,7 @@ void YOLOV5::set_diagnostics(bool enabled)
   diagnostics_ = nullptr;
 }
 
-YOLOV5::YOLOV5(const std::string & config_path, bool debug)
+YOLOV5::YOLOV5(const std::string & config_path, bool debug, InferenceRole role)
 : debug_(debug), detector_(config_path, false)
 {
   auto yaml = YAML::LoadFile(config_path);
@@ -57,6 +59,8 @@ YOLOV5::YOLOV5(const std::string & config_path, bool debug)
 
   save_path_ = "imgs";
   std::filesystem::create_directory(save_path_);
+  // MultiThreadDetector owns the compiled model and all async requests.
+  if (role == InferenceRole::postprocess_only) return;
   auto model = core_.read_model(model_path_);
   ov::preprocess::PrePostProcessor ppp(model);
   auto & input = ppp.input();
@@ -74,14 +78,17 @@ YOLOV5::YOLOV5(const std::string & config_path, bool debug)
     .convert_color(ov::preprocess::ColorFormat::RGB)
     .scale(255.0);
 
-  // TODO: ov::hint::performance_mode(ov::hint::PerformanceMode::LATENCY)
   model = ppp.build();
-  compiled_model_ = core_.compile_model(
-    model, device_, ov::hint::performance_mode(ov::hint::PerformanceMode::LATENCY));
+  device_ = initialize_inference(
+    device_, yaml["npu_cpu_fallback"].as<bool>(false), [&](const std::string & device) {
+      compiled_model_ = core_.compile_model(
+        model, device, ov::hint::performance_mode(ov::hint::PerformanceMode::LATENCY));
+    });
 }
 
 std::list<Armor> YOLOV5::detect(const cv::Mat & raw_img, int frame_count)
 {
+  if (!compiled_model_) throw std::logic_error("YOLOV5 initialized for postprocessing only");
   const auto detection_start = Clock::now();
   if (raw_img.empty()) {
     if (diagnostics_enabled_) diagnostics_ = {{"available", false}, {"reason", "empty_image"}};

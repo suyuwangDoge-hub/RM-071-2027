@@ -28,10 +28,13 @@ public:
   virtual cv::Point2f offset() const { return {}; }
 };
 
+enum class InferenceRole { detect, postprocess_only };
+
 class YOLO
 {
 public:
-  YOLO(const std::string & config_path, bool debug = true);
+  YOLO(const std::string & config_path, bool debug = true,
+       InferenceRole role = InferenceRole::detect);
   explicit YOLO(std::unique_ptr<YOLOBase> yolo);
 
   void set_diagnostics(bool enabled);

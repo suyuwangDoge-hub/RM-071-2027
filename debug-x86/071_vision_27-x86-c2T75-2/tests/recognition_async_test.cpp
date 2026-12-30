@@ -15,6 +15,7 @@
 #include <thread>
 #include <vector>
 
+#include "tasks/auto_aim/inference_device.hpp"
 #include "tasks/auto_aim/multithread/mt_detector.hpp"
 #include "tools/thread_safe_queue.hpp"
 
@@ -310,11 +311,34 @@ void run_two_request_state_machine_test()
     assert(stats.at("shutdown_complete").get<bool>());
   }
 }
+void test_device_selection()
+{
+  using auto_aim::initialize_inference;
+  std::vector<std::string> attempts;
+  auto init = [&](const std::string & device) {
+    attempts.push_back(device);
+    if (device == "NPU") OPENVINO_THROW("test: no NPU");
+  };
+  assert(initialize_inference("NPU", true, init) == "CPU");
+  assert((attempts == std::vector<std::string>{"NPU", "CPU"}));
+  attempts.clear();
+  assert(initialize_inference("CPU", true, init) == "CPU");
+  assert((attempts == std::vector<std::string>{"CPU"}));
+  attempts.clear();
+  try {
+    initialize_inference("NPU", false, init);
+    assert(false);
+  } catch (const ov::Exception &) {
+    assert((attempts == std::vector<std::string>{"NPU"}));
+  }
+  assert(initialize_inference("NPU", true, [](const std::string &) {}) == "NPU");
+}
 }  // namespace
 
 int main(int argc, char ** argv)
 {
   if (argc > 1 && std::string(argv[1]) == "--mock") {
+    test_device_selection();
     run_mock_state_machine_test();
     run_two_request_state_machine_test();
     std::cout << "Fake inference pending/active C1/C2 state machines PASS\n";
