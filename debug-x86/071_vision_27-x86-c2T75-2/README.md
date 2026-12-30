@@ -7,11 +7,12 @@
 本说明适用于 `mt_auto_aim_debug`。从本工程根目录启动，默认读取 [configs/standard4_T75.yaml](configs/standard4_T75.yaml)。通信和无通信共用这一份配置。
 
 本目录是 `debug-x86` 的 T75 实时调试分支（仓库路径
-`debug-x86/071_vision_27-x86-c2T75-2`）。仓库内置的默认配置已在 2026-12-30 08:48 同步到
+`debug-x86/071_vision_27-x86-c2T75-2`）。仓库内置的默认配置已在 2026-12-30 09:00 同步到
 i 的活动目录并启动 T75：`communication_enabled: true`、`fixed_command.enabled: false`、
 `require_status_feedback: false`、`auto_fire: true`、`precise_fire.enabled: true`、
 `precise_fire.min_angular_speed: 2.45`（门槛 0.39 转/秒）、
-`precise_fire.gimbal_tolerance_deg: 2.2`、`precise_fire.fire_pulse_ms: 18.0`。启动即进入“瞄中心点”，允许实际 CAN 发送（仍需 CAN
+`precise_fire.gimbal_tolerance_deg: 2.2`、`precise_fire.fire_pulse_ms: 18.0`；
+`ekf_p0_diag` 最后三项 `r/l/h` 初值方差为 **0**（固定几何 `r=0.2 m`、`l=h=0`）。启动即进入“瞄中心点”，允许实际 CAN 发送（仍需 CAN
 反馈有效），并按配置打开自动开火。没有相机时可在窗口点“固定值发送”切到无相机固定值模式，
 或把 `fixed_command.enabled` 改成 `true`。
 
@@ -29,11 +30,11 @@ i 的活动目录并启动 T75：`communication_enabled: true`、`fixed_command.
 | `precise_fire.min_angular_speed` | `2.45` | 中心模式转速门槛（rad/s，绝对值）：0.39 转/秒 = 2.4504 rad/s。目标约 0.5 转/秒 = 3.1416 rad/s 高于门槛；0.4 转/秒 = 2.513 rad/s 也在门槛上；0.38 转/秒会回退旧瞄法。0.5 转/秒是目标转速，不是门槛值。 |
 | `precise_fire.gimbal_tolerance_deg` | `2.2` | 图像时刻云台反馈相对上一周期命令的 yaw/pitch 误差上限。017 包发现 2.0° 时 1/3 号板俯仰误差约 2.13–2.18° 过不了门；提高到 2.2° 后 019 测试四块板都触发。 |
 | `precise_fire.fire_pulse_ms` | `18.0` | 每块板一次资格的脉冲宽度，从 4 ms 提高到 18 ms。只改善 55.84 fps 录帧对 4 ms 脉冲的采样可见性（019 为 118 个 `shoot=1` 帧），不增加触发次数，且下位机如何解析 18 ms 的 `shoot=1` 电平需实机确认。 |
-| 编号机 EKF 初始/过程噪声 | 哨兵3 | `ekf_p0_diag: [0.01, 0.01, 0.01, 0.01, 0.01, 0.01, 0.05, 4.0, 0.0004, 0.0001, 0.0001]`，`ekf_linear_accel_var: 0.25`、`ekf_angular_accel_var: 4.0`；只改初始/过程噪声，不改 EKF 方程或观测模型。 |
+| 编号机 EKF 初始/过程噪声 | 哨兵3平移噪声 + 固定几何 | `ekf_p0_diag: [0.01, 0.01, 0.01, 0.01, 0.01, 0.01, 0.05, 4.0, 0, 0, 0]`，`ekf_linear_accel_var: 0.25`、`ekf_angular_accel_var: 4.0`。最后三项 `r/l/h` 的 P0 为 0，状态从 `r=0.2、l=h=0` 初始化后不再被观测更新，避免 019 中的半径持续上漂；x/vx/y/vy/z/vz/a/w 与哨兵3一致。 |
 | `record_mode` / `session_recording.enabled` | `video` / `true` | 保存诊断录像、Session 和工作台 ZIP。 |
 
-0.5 转/秒固定靶的中心估计仍会有厘米级、厘米每秒级抖动：015 包的离线重放中，当前默认
-（哨兵3）的 EKF 平移中心 x/y 标准差约 **2.8/2.4 cm**，vx/vy 约 **1.2/1.3 cm/s**，
+0.5 转/秒固定靶的中心估计仍会有厘米级、厘米每秒级抖动：早先 015 包在 `r/l/h` 仍可估计的
+哨兵3配置下离线重放，平移中心 x/y 标准差约 **2.8/2.4 cm**，vx/vy 约 **1.2/1.3 cm/s**，
 z 约 **2.1 mm**、vz 约 **1.9 mm/s**。门槛只控制是否进入中心模式，不会把 EKF 的
 xyz/vxvyvz 变成常数。更硬的 `ekf_linear_accel_var: 0.001` + 速度初值 `0.0001` 在 015
 重放中可把 x/y 降到约 1.1/1.0 cm、vx/vy 降到约 2 mm/s，但会明显拖慢运动目标、且与现有
@@ -45,6 +46,13 @@ xyz/vxvyvz 变成常数。更硬的 `ekf_linear_accel_var: 0.001` + 速度初值
 `precise_converged`、`precise_nearest_armor_id`、align/z/center age/hit latency，以及真实比较用的
 command delta、gimbal yaw/pitch error；017 没有、019 全部帧都有。工作台 2-8-1 是 017，
 2-8-2 是 019。
+
+2026-12-30 09:00 i 实测（020 包，`r/l/h` P0=0）：四装甲目标 `r` 固定为 **0.2 m**、`l=h=0`，
+`P_r=P_l=P_h=0`；`shoot=1` **189 帧**，推断实际触发 **127 次**（0/1/2/3 = 32/32/32/31，
+约 1.96 次/秒）；tracking 3395/3554，检测成功 96.03%。与同靶位附近的 019 相比，半径漂移消失，
+tracking 中心 x/y 标准差从 4.42/2.08 cm 降到 **1.24/0.73 cm**；019 的触发为 108 次/64.45 s
+（1.68 次/秒）。工作台 **2-8-3** 是 020。包里有 4 帧误识别为前哨站模型（`r=0.2765`），
+不属于四装甲目标半径漂移。
 
 ## 从零复现（换另一台小电脑）
 
@@ -177,6 +185,9 @@ EKF 初始协方差对角线 `ekf_p0_diag` 改为
 启动后按钮选中项按当前 YAML 的五项标定数组、两项补偿角、上述调参字段和三项 EKF 配置自动匹配，
 五个预设之外的手改值五个按钮都不选中。`detecting` 连续漏 2 帧才 `lost` 是 tracker 的全局逻辑，
 因此三版哨兵都使用这项容错；哨兵2 与哨兵1 的差别在 EKF P0 和两项过程噪声，哨兵3 与哨兵2 的差别只有 `r` 的 P0。
+**当前仓库默认 `ekf_p0_diag` 的最后三项 `r/l/h` 为 0，而五个预设仍保存各自的非零值，所以启动时
+五个标定按钮都不会选中；点击任一标定按钮会把 `r/l/h` P0 写回非零值（固定几何失效）并重启 T75。**
+如果要在保留固定几何的同时使用标定按钮，需要另加一个对应预设。
 
 监视窗口里，“上位机 → 下位机”的大号数值只有标注 **TX 快照 · 已提交** 时才是最近一次真正
 提交给 CAN 的帧；标注“这是上位机计算结果（未发送）”或“通信关闭”时只是待发送/计算值。
