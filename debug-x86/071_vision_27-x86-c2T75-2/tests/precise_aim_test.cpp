@@ -204,8 +204,8 @@ void test_shooter_one_trigger_per_plate(const std::string & config_path)
   require(shots >= 4, "a 10 rad/s target should get one trigger per plate over 1.4 s");
   require(blocked_cycles > 0, "already-fired latch should be observable");
   require(max_pulse_cycles >= 1, "fire pulse should span at least one command cycle");
-  // 产品逻辑用 4 ms 时间窗，不依赖循环次数；VM 追帧时同一时间窗内可能采到多个周期。
-  require(max_pulse_duration_s <= 0.02, "fire pulse duration out of expected range");
+  // 产品逻辑用配置的时间窗（当前18 ms），不依赖循环次数；VM 追帧时同一时间窗内可能采到多个周期。
+  require(max_pulse_duration_s <= 0.03, "fire pulse duration out of expected range");
 }
 
 }  // namespace

@@ -1181,7 +1181,9 @@ json run_following(const std::string & config_path, tools::Exiter & exiter,
       data["debug"]["aim_status"] = snapshot->aim.status;
       data["debug"]["center_aim"] = snapshot->aim.center_aim;
       data["debug"]["precise_armor_id"] = snapshot->fire.armor_id;
+      data["debug"]["precise_nearest_armor_id"] = snapshot->fire.nearest_armor_id;
       data["debug"]["precise_last_fired_armor_id"] = snapshot->fire.last_fired_armor_id;
+      data["debug"]["precise_converged"] = snapshot->fire.converged;
       data["debug"]["precise_aligned"] = snapshot->fire.aligned;
       data["debug"]["precise_already_fired"] = snapshot->fire.already_fired;
       data["debug"]["precise_settled"] = snapshot->fire.settled;
@@ -1189,6 +1191,21 @@ json run_following(const std::string & config_path, tools::Exiter & exiter,
       data["debug"]["precise_gimbal_ready"] = snapshot->fire.gimbal_ready;
       data["debug"]["precise_ready"] = snapshot->fire.ready;
       data["debug"]["precise_fired_this_cycle"] = snapshot->fire.fired;
+      data["debug"]["precise_alignment_error_deg"] = snapshot->fire.alignment_error_rad * 57.3;
+      data["debug"]["precise_alignment_tolerance_deg"] =
+        snapshot->fire.alignment_tolerance_rad * 57.3;
+      data["debug"]["precise_z_error_m"] = snapshot->fire.z_error_m;
+      data["debug"]["precise_center_age_s"] = snapshot->fire.center_age_s;
+      data["debug"]["precise_predicted_hit_latency_s"] =
+        snapshot->fire.predicted_hit_latency_s;
+      data["debug"]["precise_command_yaw_delta_deg"] =
+        snapshot->fire.command_yaw_delta_rad * 57.3;
+      data["debug"]["precise_command_pitch_delta_deg"] =
+        snapshot->fire.command_pitch_delta_rad * 57.3;
+      data["debug"]["precise_gimbal_yaw_error_deg"] =
+        snapshot->fire.gimbal_yaw_error_rad * 57.3;
+      data["debug"]["precise_gimbal_pitch_error_deg"] =
+        snapshot->fire.gimbal_pitch_error_rad * 57.3;
     }
     if (!targets.empty()) {
       auto target = targets.front();

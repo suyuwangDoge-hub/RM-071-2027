@@ -112,6 +112,10 @@ void CommandGener::generate_command()
         d["precise_z_error_m"] = precise.z_error_m;
         d["precise_center_age_s"] = precise.center_age_s;
         d["precise_predicted_hit_latency_s"] = precise.predicted_hit_latency_s;
+        d["precise_command_yaw_delta_deg"] = precise.command_yaw_delta_rad * 57.3;
+        d["precise_command_pitch_delta_deg"] = precise.command_pitch_delta_rad * 57.3;
+        d["precise_gimbal_yaw_error_deg"] = precise.gimbal_yaw_error_rad * 57.3;
+        d["precise_gimbal_pitch_error_deg"] = precise.gimbal_pitch_error_rad * 57.3;
         d["cmd_yaw_rad"] = command.yaw;
         d["cmd_pitch_rad"] = command.pitch;
         d["yaw_offset_deg"] = aimer_.yaw_offset_deg();

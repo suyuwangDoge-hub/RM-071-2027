@@ -29,6 +29,10 @@ struct PreciseFireDebug
   double z_error_m = 0;
   double center_age_s = 0;
   double predicted_hit_latency_s = 0;
+  double command_yaw_delta_rad = 0;
+  double command_pitch_delta_rad = 0;
+  double gimbal_yaw_error_rad = 0;
+  double gimbal_pitch_error_rad = 0;
 };
 
 class Shooter

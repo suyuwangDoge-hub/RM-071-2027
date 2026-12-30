@@ -26,9 +26,15 @@
   `precise_fire.min_angular_speed: 2.45`（rad/s），`auto_fire` 改为 `true`；最终没有新增停火联锁或 `legacy_fire_fallback`，
   未进入中心模式时由原 Shooter 按 `auto_fire` 决定。EKF 默认 P0/Q 对齐哨兵3
   （`x/y/vx/vy/z/vz` 等平移中心仍有厘米级/厘米每秒级估计噪声；015 重放 x/y σ≈2.8/2.4 cm、
-  vx/vy≈1.2/1.3 cm/s，不是数学常数）。该配置已同步到 i 并重启 T75（08:18:21，PID 29684）；
-  未做受控实弹验证。新增几何单测和调试字段，详细说明见
+  vx/vy≈1.2/1.3 cm/s，不是数学常数）。该配置已同步到 i 并重启 T75（08:18:21，PID 29684）。
+  新增几何单测和调试字段，详细说明见
   [docs/C2T75-2-精准中心击打.md](docs/C2T75-2-精准中心击打.md)。
+- 2026-12-30 08:48 二次调参：`gimbal_tolerance_deg` 2.0→2.2、`fire_pulse_ms` 4→18 ms，
+  并在 Session 的 `tracker.debug` 补齐 `precise_converged`、alignment/z/center age/hit latency
+  及真实 command delta、gimbal yaw/pitch error 等诊断字段（不改变开火逻辑）。在 i 上直接
+  重建并实测 019：3450 帧/64.45 s，`shoot=1` 118 帧，推断实际触发 108 次
+  （0/1/2/3 号板都触发），约 1.68 次/秒。019 已导入工作台 **2-8-2**；017 仍在 2-8-1。
+  物理弹着点/射频节流/命中率未验证。
 
 ## 2026-12-27 本版新增 / 修改
 

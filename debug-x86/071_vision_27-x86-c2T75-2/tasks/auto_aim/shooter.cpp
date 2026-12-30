@@ -110,6 +110,12 @@ bool Shooter::shoot_precise(
     precise_center_since_ = now;
   debug.center_age_s = tools::delta_time(now, precise_center_since_);
   debug.settled = debug.center_age_s >= precise_settle_time_s_;
+  if (has_last_command_) {
+    debug.command_yaw_delta_rad = tools::limit_rad(command.yaw - last_command_.yaw);
+    debug.command_pitch_delta_rad = command.pitch - last_command_.pitch;
+    debug.gimbal_yaw_error_rad = tools::limit_rad(gimbal_pos[0] - last_command_.yaw);
+    debug.gimbal_pitch_error_rad = gimbal_pos[1] - last_command_.pitch;
+  }
 
   // 一个装甲板只放行一次；等待中的触发按脉冲宽度保持，期间不重复判定新板。
   if (precise_has_fired_ && now < precise_fire_until_) {
@@ -158,13 +164,12 @@ bool Shooter::shoot_precise(
   if (!alignment.aligned || precise_has_fired_) return false;
 
   debug.command_stable = has_last_command_ &&
-                         std::abs(tools::limit_rad(command.yaw - last_command_.yaw)) <=
-                           precise_command_tolerance_ &&
-                         std::abs(command.pitch - last_command_.pitch) <= precise_command_tolerance_;
+                         std::abs(debug.command_yaw_delta_rad) <= precise_command_tolerance_ &&
+                         std::abs(debug.command_pitch_delta_rad) <= precise_command_tolerance_;
   debug.gimbal_ready =
     has_last_command_ &&
-    std::abs(tools::limit_rad(gimbal_pos[0] - last_command_.yaw)) <= precise_gimbal_tolerance_ &&
-    std::abs(gimbal_pos[1] - last_command_.pitch) <= precise_gimbal_tolerance_;
+    std::abs(debug.gimbal_yaw_error_rad) <= precise_gimbal_tolerance_ &&
+    std::abs(debug.gimbal_pitch_error_rad) <= precise_gimbal_tolerance_;
   debug.ready = debug.settled && debug.command_stable && debug.gimbal_ready;
   if (!debug.ready || !allow_fire) return false;
 
