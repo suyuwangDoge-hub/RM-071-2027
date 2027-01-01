@@ -1101,8 +1101,12 @@ json run_following(const std::string & config_path, tools::Exiter & exiter,
     const auto tracker_dt_seconds = tracker.last_dt_seconds();
 
     const auto t_command_start = std::chrono::steady_clock::now();
+    // 跟踪失效（lost/detecting/switching/temp_lost）时保持当前云台姿态：
+    // 传空目标让 Aimer 返回 control=false 且不开火，下位机维持上一姿态。
+    std::list<auto_aim::Target> command_targets;
+    if (tracker.state() == "tracking") command_targets = targets;
     if (commandgener)
-      commandgener->push(targets, t, cboard ? cboard->bullet_speed.load() : 0.0, ypr);
+      commandgener->push(command_targets, t, cboard ? cboard->bullet_speed.load() : 0.0, ypr);
     const auto t_command_end = std::chrono::steady_clock::now();
 
     // 每个检测框都解一次 PnP：xyz_in_camera / xyz_in_gimbal / ypr / 重投影角点，

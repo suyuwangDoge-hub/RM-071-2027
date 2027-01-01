@@ -68,6 +68,12 @@ io::Command Aimer::aim(
     center_aim_enabled_ && target.armor_num() == 4 &&
     std::abs(target.ekf_x()[7]) >= center_aim_min_speed_;
   debug.center_aim = center_aim;
+  // 精准模式只保留中心瞄准；低转速、非四装甲或其它不满足条件的目标保持当前姿态，
+  // 不再回退到原装甲板瞄准。显式关闭 precise_fire.enabled 时才走旧瞄法。
+  if (center_aim_enabled_ && !center_aim) {
+    debug.status = 0;
+    return {false, false, 0, 0};
+  }
 
   auto ekf = target.ekf();
   debug.high_speed_branch = target.ekf_x()[7] > decision_speed_;

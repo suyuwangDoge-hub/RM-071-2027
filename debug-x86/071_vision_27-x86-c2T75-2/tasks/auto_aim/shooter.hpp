@@ -66,6 +66,7 @@ private:
   double first_tolerance_;
   double second_tolerance_;
   bool auto_fire_;
+  bool precise_fire_enabled_ = false;
 
   double precise_alignment_tolerance_ = 6.0 / 57.3;
   double precise_gimbal_tolerance_ = 2.0 / 57.3;

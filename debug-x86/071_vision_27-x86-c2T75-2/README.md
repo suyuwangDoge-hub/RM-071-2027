@@ -7,14 +7,16 @@
 本说明适用于 `mt_auto_aim_debug`。从本工程根目录启动，默认读取 [configs/standard4_T75.yaml](configs/standard4_T75.yaml)。通信和无通信共用这一份配置。
 
 本目录是 `debug-x86` 的 T75 实时调试分支（仓库路径
-`debug-x86/071_vision_27-x86-c2T75-2`）。仓库内置的默认配置已在 2026-12-30 09:00 同步到
-i 的活动目录并启动 T75：`communication_enabled: true`、`fixed_command.enabled: false`、
+`debug-x86/071_vision_27-x86-c2T75-2`）。仓库内置的默认配置在 2027-01-01 更新并同步到
+i 的活动目录、重启 T75：`communication_enabled: true`、`fixed_command.enabled: false`、
 `require_status_feedback: false`、`auto_fire: true`、`precise_fire.enabled: true`、
-`precise_fire.min_angular_speed: 2.45`（门槛 0.39 转/秒）、
-`precise_fire.gimbal_tolerance_deg: 2.2`、`precise_fire.fire_pulse_ms: 18.0`；
+`precise_fire.min_angular_speed: 2.30`（约 0.366 转/秒）、
+`precise_fire.gimbal_tolerance_deg: 2.2`、`precise_fire.fire_pulse_ms: 5.0`；
 `ekf_p0_diag` 最后三项 `r/l/h` 初值方差为 **0**（固定几何 `r=0.2 m`、`l=h=0`）。启动即进入“瞄中心点”，允许实际 CAN 发送（仍需 CAN
 反馈有效），并按配置打开自动开火。没有相机时可在窗口点“固定值发送”切到无相机固定值模式，
-或把 `fixed_command.enabled` 改成 `true`。
+或把 `fixed_command.enabled` 改成 `true`。精准模式已取消低速/非四板回退：不满足中心瞄准条件
+或跟踪状态不是 `tracking` 时，命令线程收到空目标，输出 `control=false/shoot=false`，保持当前
+云台姿态且不开火；没有新增开火间隔参数。
 
 | 配置项 | 默认值 | 作用 |
 |---|---|---|
@@ -25,11 +27,11 @@ i 的活动目录并启动 T75：`communication_enabled: true`、`fixed_command.
 | `communication_enabled` | `true` | 本仓库复现默认打开 CAN、接收下位机数据并允许发送。设为 `false` 时只关闭下位机通信；上位机数据仍实时计算和显示，反馈一栏显示“没有下位机”。 |
 | `fixed_command.enabled` | `false` | 本仓库复现默认使用相机瞄准（`precise_fire.enabled: true` 时为“瞄中心点”，否则为“瞄装甲板”）；设为 `true`（或点界面“固定值发送”）进入无相机固定值模式。 |
 | `require_status_feedback` | `false` | i 这台当前只按 `0x100` 四元数校验反馈，缺 `0x101` 状态帧也允许 IMU/TX（弹速用 23 m/s 回退）。设为 `true` 则必须同时收到 0x100 和 0x101。 |
-| `auto_fire` | `true` | 已按要求开启自动发射。中心模式下仍受精准触发门控；退出中心模式（如启动收敛、丢目标、转速低于门槛）时走原装甲板 Shooter，`auto_fire: true` 时按原逻辑允许发弹，没有额外的停火联锁。 |
-| `precise_fire.enabled` | `true` | 高转速四装甲编号机改为中心瞄准 + 未来命中时刻触发；低转速和非四板目标自动回退旧逻辑。 |
-| `precise_fire.min_angular_speed` | `2.45` | 中心模式转速门槛（rad/s，绝对值）：0.39 转/秒 = 2.4504 rad/s。目标约 0.5 转/秒 = 3.1416 rad/s 高于门槛；0.4 转/秒 = 2.513 rad/s 也在门槛上；0.38 转/秒会回退旧瞄法。0.5 转/秒是目标转速，不是门槛值。 |
+| `auto_fire` | `true` | 已按要求开启自动发射。中心模式下受精准触发门控；转速低于门槛、非四板、无目标或跟踪失效时保持当前云台姿态且不开火，不再走原装甲板 Shooter。 |
+| `precise_fire.enabled` | `true` | 高转速四装甲编号机使用中心瞄准 + 未来命中时刻触发；不满足条件时保持姿态，不回退旧逻辑。只有显式设为 `false` 才恢复原装甲板瞄准和原 Shooter。 |
+| `precise_fire.min_angular_speed` | `2.30` | 中心模式转速门槛（rad/s，绝对值，约 0.366 转/秒）。目标约 0.5 转/秒 = 3.1416 rad/s、0.4 转/秒 = 2.513 rad/s 高于门槛；低于 2.30 时原地保持、不开火。2027-01-01 按实测从 2.45 先调到 2.35、再调到 2.30。 |
 | `precise_fire.gimbal_tolerance_deg` | `2.2` | 图像时刻云台反馈相对上一周期命令的 yaw/pitch 误差上限。017 包发现 2.0° 时 1/3 号板俯仰误差约 2.13–2.18° 过不了门；提高到 2.2° 后 019 测试四块板都触发。 |
-| `precise_fire.fire_pulse_ms` | `18.0` | 每块板一次资格的脉冲宽度，从 4 ms 提高到 18 ms。只改善 55.84 fps 录帧对 4 ms 脉冲的采样可见性（019 为 118 个 `shoot=1` 帧），不增加触发次数，且下位机如何解析 18 ms 的 `shoot=1` 电平需实机确认。 |
+| `precise_fire.fire_pulse_ms` | `5.0` | 每块板一次资格的脉冲宽度。历史：4 ms → 18 ms → 2027-01-01 按要求改为 5 ms；只控制一次放行后的 `shoot=true` 保持时间，没有新增最小开火间隔，也不增加每块板的触发资格。实际出弹数仍由下位机解析。 |
 | 编号机 EKF 初始/过程噪声 | 哨兵3平移噪声 + 固定几何 | `ekf_p0_diag: [0.01, 0.01, 0.01, 0.01, 0.01, 0.01, 0.05, 4.0, 0, 0, 0]`，`ekf_linear_accel_var: 0.25`、`ekf_angular_accel_var: 4.0`。最后三项 `r/l/h` 的 P0 为 0，状态从 `r=0.2、l=h=0` 初始化后不再被观测更新，避免 019 中的半径持续上漂；x/vx/y/vy/z/vz/a/w 与哨兵3一致。 |
 | `record_mode` / `session_recording.enabled` | `video` / `true` | 保存诊断录像、Session 和工作台 ZIP。 |
 
@@ -53,6 +55,12 @@ command delta、gimbal yaw/pitch error；017 没有、019 全部帧都有。工�
 tracking 中心 x/y 标准差从 4.42/2.08 cm 降到 **1.24/0.73 cm**；019 的触发为 108 次/64.45 s
 （1.68 次/秒）。工作台 **2-8-3** 是 020。包里有 4 帧误识别为前哨站模型（`r=0.2765`），
 不属于四装甲目标半径漂移。
+
+2027-01-01 的 02 包（1766 帧/31.05 s，录制时门槛 2.35、`fire_pulse_ms: 18`、`r/l/h` P0 仍非零）
+中，`center_aim=false` 共 135 帧且全部处于 `tracking`，其中 121 帧 `|w| < 2.35`；旧 Shooter
+在回退帧贡献了 102 个 `shoot=1` 帧。按 `precise_last_fired_armor_id` 跳变推断精准触发 50 次。
+据此取消精准模式回退和旧分支开火，并在跟踪状态非 `tracking` 时保持姿态。i 上已用
+`precise_aim_test` 验证低转速保持、不得走旧分支开火和每板一次触发；01 包关联工作台 2-8-4。
 
 ## 从零复现（换另一台小电脑）
 
@@ -118,6 +126,19 @@ tracking 中心 x/y 标准差从 4.42/2.08 cm 降到 **1.24/0.73 cm**；019 的�
    仓库默认配置会进入“瞄中心点”模式，显示监视窗口以及标题为 `detection`/`reprojection`
    的识别画面；点右上角“固定值发送”可切到无相机固定值模式，再点“瞄装甲板”或“瞄中心点”切回。
    切换按钮会改写 `fixed_command.enabled` / `precise_fire.enabled` 并自动重启 `mt_auto_aim_debug`。
+
+   **通过 SSH 或从无桌面环境重启**时用本目录的脚本：
+
+   ```bash
+   ./restart_t75.sh
+   ```
+
+   脚本默认检查 `/sessions/` 录制占用，有录制会拒绝退出（`--force` 才强制中断）；随后发 `SIGINT`
+   正常停止 T75，超时才用 `SIGTERM`/`SIGKILL`，再后台启动并核对新进程、最新 run 配置。
+   它会把 `DISPLAY` 默认设为 `:0`、`XAUTHORITY` 指向当前用户的 GDM 授权并先验证显示；
+   显示不可用时显式加 `--headless=true`。**不要从 SSH 裸启动 `mt_auto_aim_debug`**：
+   本机 `recognition_headless: false` 时 YOLOv5 调试框会调用 `cv::imshow`，无显示会每帧抛
+   GTK 错误并丢弃检测结果，看起来进程仍在但实际看不到目标。
 
 6. 默认已经打开 `communication_enabled`，但实际写 CAN 仍要求 `feedback_valid()` 为真。
    确认 `ip link show can0` 正常且下位机反馈有效；没有反馈时 `CBoard::send` 会阻止写 CAN，

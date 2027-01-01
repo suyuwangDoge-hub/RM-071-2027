@@ -39,7 +39,7 @@ void test_aimer_center_mode(const std::string & config_path)
       std::abs(aimer.debug_aim_point.xyza.y()) < 1e-6,
     "center aim must stay on the chassis center, not an armor offset");
 
-  // 目标约 0.5 转/秒；默认门槛 0.39 转/秒 = 0.39 * 2*pi ≈ 2.45 rad/s。
+  // 目标约 0.5 转/秒；当前门槛 2.30 rad/s ≈ 0.366 转/秒。
   auto_aim::Target half_rps(4.0, kPi, 0.2, 0.0);
   std::list<auto_aim::Target> half_rps_targets{half_rps};
   aimer.aim(half_rps_targets, timestamp, 23.0, false);
@@ -50,22 +50,30 @@ void test_aimer_center_mode(const std::string & config_path)
   aimer.aim(threshold_rps_targets, timestamp, 23.0, false);
   require(aimer.debug.center_aim, "0.39 rev/s target should enter center aim at the threshold");
 
-  auto_aim::Target below_threshold_rps(4.0, 0.38 * 2 * kPi, 0.2, 0.0);
+  auto_aim::Target below_threshold_rps(4.0, 0.36 * 2 * kPi, 0.2, 0.0);
   std::list<auto_aim::Target> below_threshold_targets{below_threshold_rps};
-  aimer.aim(below_threshold_targets, timestamp, 23.0, false);
-  require(!aimer.debug.center_aim, "0.38 rev/s target should fall back to armor aim");
+  auto below_threshold_command = aimer.aim(below_threshold_targets, timestamp, 23.0, false);
+  require(!aimer.debug.center_aim, "0.36 rev/s target is below the center-aim threshold");
+  require(
+    !below_threshold_command.control && !below_threshold_command.shoot,
+    "below-threshold target must hold instead of falling back to armor aim");
+  require(
+    !aimer.debug_aim_point.valid,
+    "hold must not produce an armor aim point");
 
   auto_aim::Target slow(4.0, 1.0, 0.2, 0.0);
   std::list<auto_aim::Target> slow_targets{slow};
-  aimer.aim(slow_targets, timestamp, 23.0, false);
-  require(!aimer.debug.center_aim, "low-speed target should fall back to armor aim");
+  auto slow_command = aimer.aim(slow_targets, timestamp, 23.0, false);
+  require(!aimer.debug.center_aim, "low-speed target must not enter center aim");
   require(
-    aimer.debug_aim_point.xyza.x() < 3.95,
-    "low-speed fallback should aim at an armor position");
+    !slow_command.control && !slow_command.shoot,
+    "low-speed target must hold without firing");
+  require(!aimer.debug_aim_point.valid, "low-speed hold must not aim at an armor");
 }
 
 // 用真实 Target + Shooter 做无硬件回归：目标中心在原点前方 4 m，以 10 rad/s 旋转。
-// Aimer 的公开调试量在这里手动填成“中心瞄准解”，只验证 Shooter 的未来时刻判定与资格状态机。
+// Aimer 的公开调试量在这里手动填成瞄准解，验证 Shooter 的未来时刻判定与资格状态机；
+// 非中心模式专项用例再验证精准开启时不得走旧装甲分支。
 struct ShooterSimulation
 {
   auto_aim::Target simulated;
@@ -78,7 +86,9 @@ struct ShooterSimulation
   {
   }
 
-  bool step(auto_aim::Shooter & shooter, std::chrono::steady_clock::time_point now)
+  bool step(
+    auto_aim::Shooter & shooter, std::chrono::steady_clock::time_point now,
+    bool center_aim = true)
   {
     simulated.predict(now);
 
@@ -87,7 +97,7 @@ struct ShooterSimulation
     aimer.debug.base_time = now + std::chrono::milliseconds(15);
     aimer.debug.prediction_time = now + std::chrono::milliseconds(189);
     aimer.debug.status = 3;
-    aimer.debug.center_aim = true;
+    aimer.debug.center_aim = center_aim;
     aimer.debug_aim_point.valid = true;
     aimer.debug_aim_point.xyza = Eigen::Vector4d{4.0, 0.0, 0.0, 0.0};
 
@@ -204,8 +214,30 @@ void test_shooter_one_trigger_per_plate(const std::string & config_path)
   require(shots >= 4, "a 10 rad/s target should get one trigger per plate over 1.4 s");
   require(blocked_cycles > 0, "already-fired latch should be observable");
   require(max_pulse_cycles >= 1, "fire pulse should span at least one command cycle");
-  // 产品逻辑用配置的时间窗（当前18 ms），不依赖循环次数；VM 追帧时同一时间窗内可能采到多个周期。
+  // 产品逻辑用配置的时间窗（当前5 ms），不依赖循环次数；留出调度抖动余量。
   require(max_pulse_duration_s <= 0.03, "fire pulse duration out of expected range");
+}
+
+void test_shooter_no_armor_fallback(const std::string & config_path)
+{
+  const auto auto_fire_config = make_auto_fire_config(config_path, true);
+  ShooterSimulation simulation(auto_fire_config);
+  auto_aim::Shooter shooter(auto_fire_config);
+
+  const auto start = std::chrono::steady_clock::now();
+  auto next = start;
+  for (int i = 0; i < 20; ++i) {
+    const auto now = std::chrono::steady_clock::now();
+    require(
+      !simulation.step(shooter, now, false),
+      "precise mode must not fire through the legacy armor fallback");
+    require(!simulation.command.shoot, "fallback hold must keep command.shoot false");
+    next += std::chrono::milliseconds(2);
+    std::this_thread::sleep_until(next);
+  }
+
+  std::error_code ignored;
+  std::filesystem::remove(auto_fire_config, ignored);
 }
 
 }  // namespace
@@ -219,6 +251,7 @@ int main(int argc, char ** argv)
   try {
     test_aimer_center_mode(argv[1]);
     test_shooter_without_firing(argv[1]);
+    test_shooter_no_armor_fallback(argv[1]);
     test_shooter_one_trigger_per_plate(argv[1]);
   } catch (const std::exception & error) {
     std::cerr << "precise_aim_test failed: " << error.what() << '\n';

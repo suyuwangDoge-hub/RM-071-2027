@@ -20,6 +20,7 @@ Shooter::Shooter(const std::string & config_path) : last_command_{false, false, 
   auto_fire_ = yaml["auto_fire"].as<bool>();
   const auto precise_fire = yaml["precise_fire"];
   if (precise_fire) {
+    precise_fire_enabled_ = precise_fire["enabled"].as<bool>(false);
     precise_alignment_tolerance_ =
       precise_fire["alignment_tolerance_deg"].as<double>(6.0) / 57.3;
     precise_gimbal_tolerance_ = precise_fire["gimbal_tolerance_deg"].as<double>(2.0) / 57.3;
@@ -62,8 +63,12 @@ bool Shooter::shoot(
   }
 
   bool fired = false;
-  if (aimer.debug.center_aim) {
+  if (precise_fire_enabled_ && aimer.debug.center_aim) {
     fired = shoot_precise(command, aimer, targets, gimbal_pos, now, auto_fire_);
+  } else if (precise_fire_enabled_) {
+    // 精准模式不再回退旧装甲瞄准，也不让旧 Shooter 在回退帧连续发弹。
+    reset_precise_fire();
+    fired = false;
   } else {
     reset_precise_fire();
     fired = auto_fire_ && shoot_armor_aim(command, aimer, targets, gimbal_pos);
