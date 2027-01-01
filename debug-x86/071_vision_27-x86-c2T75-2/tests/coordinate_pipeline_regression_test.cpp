@@ -80,6 +80,14 @@ int main(int argc, char * argv[])
     require(tracker.state() == "tracking", "synthetic frames must advance Tracker to tracking");
     require(!targets.empty(), "Tracker must return an EKF target");
     require(targets.front().ekf_x().allFinite(), "EKF state must remain finite");
+    const auto fixed_state = targets.front().ekf_x();
+    const auto fixed_covariance = targets.front().ekf().P.diagonal();
+    require(
+      fixed_state.size() == 11 && fixed_covariance.size() == 11 &&
+        std::abs(fixed_state[8] - 0.2) < 1e-12 && std::abs(fixed_state[9]) < 1e-12 &&
+        std::abs(fixed_state[10]) < 1e-12 && std::abs(fixed_covariance[8]) < 1e-12 &&
+        std::abs(fixed_covariance[9]) < 1e-12 && std::abs(fixed_covariance[10]) < 1e-12,
+      "numbered-robot fixed geometry must force r=0.2, l=h=0 and their P0=0");
 
     auto_aim::Aimer aimer(config_path);
     const auto command = aimer.aim(

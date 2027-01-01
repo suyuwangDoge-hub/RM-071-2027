@@ -5,6 +5,7 @@
 # 参数5 = 哨兵3（与哨兵2相同，只把编号机器人 EKF 的 r 初始方差 0.0009 收紧到 0.0004）。
 # 切换会改写 standard4_T75.yaml 的 CALIBRATION_PRESET 块、补偿角、调参字段和
 # EKF 初始化/过程噪声字段，以及 calibration.yaml 的 PnP/工作台包内参，然后重启 T75 使新配置生效。
+# C2T75-2 固定几何：所有预设的编号机器人 r/l/h P0 最后三项始终写 0；运行时也会再次强制为零。
 parameter1:
   label: 参数1
   caption: 旧标定
@@ -19,7 +20,7 @@ parameter1:
   nms_threshold: 0.3
   use_traditional: false
   use_roi: false
-  ekf_p0_diag: [1, 64, 1, 64, 1, 64, 0.4, 100, 1, 0.0001, 0.0001]
+  ekf_p0_diag: [1, 64, 1, 64, 1, 64, 0.4, 100, 1, 0, 0]
   ekf_linear_accel_var: 100
   ekf_angular_accel_var: 400
   R_gimbal2imubody: [1, 0, 0, 0, 1, 0, 0, 0, 1]
@@ -43,7 +44,7 @@ parameter2:
   nms_threshold: 0.3
   use_traditional: false
   use_roi: false
-  ekf_p0_diag: [1, 64, 1, 64, 1, 64, 0.4, 100, 1, 0.0001, 0.0001]
+  ekf_p0_diag: [1, 64, 1, 64, 1, 64, 0.4, 100, 1, 0, 0]
   ekf_linear_accel_var: 100
   ekf_angular_accel_var: 400
   R_gimbal2imubody: [0, 1, 0, -1, 0, 0, 0, 0, 1]
@@ -65,7 +66,7 @@ parameter3:
   nms_threshold: 0.3
   use_traditional: false
   use_roi: false
-  ekf_p0_diag: [1, 64, 1, 64, 1, 64, 0.4, 100, 1, 0.0001, 0.0001]
+  ekf_p0_diag: [1, 64, 1, 64, 1, 64, 0.4, 100, 1, 0, 0]
   ekf_linear_accel_var: 100
   ekf_angular_accel_var: 400
   R_gimbal2imubody: [1, 0, 0, 0, 1, 0, 0, 0, 1]
@@ -89,10 +90,9 @@ parameter4:
   nms_threshold: 0.3
   use_traditional: false
   use_roi: false
-  # 2026-12-30 静止旋转靶 P0：位置/速度 0.01、角度 0.05、w 4、r 0.0009；
-  # l(半径差)/h(高度差) 回到 0.0001。2-7-2 水平段实测 l/h 只有毫米级，且无 IMU 时
-  # 1e-3 会让 l/h 吸收俯视角带来的几何偏差。
-  ekf_p0_diag: [0.01, 0.01, 0.01, 0.01, 0.01, 0.01, 0.05, 4.0, 0.0009, 0.0001, 0.0001]
+  # 2026-12-30 静止旋转靶 P0：位置/速度 0.01、角度 0.05、w 4；
+  # 2027-01-01 起 C2T75-2 固定几何：r/l/h P0 始终为 0。
+  ekf_p0_diag: [0.01, 0.01, 0.01, 0.01, 0.01, 0.01, 0.05, 4.0, 0, 0, 0]
   # 2026-12-30 无下位机/IMU 的相机测试：中心基本不动，收紧过程噪声以抑制 r/w 摆动。
   ekf_linear_accel_var: 0.25
   ekf_angular_accel_var: 4.0
@@ -116,8 +116,9 @@ parameter5:
   nms_threshold: 0.3
   use_traditional: false
   use_roi: false
-  # 2026-12-30 俯视试验：只把 r 的初始方差从哨兵2的 0.0009 收紧到 0.0004（σ 3cm -> 2cm）。
-  ekf_p0_diag: [0.01, 0.01, 0.01, 0.01, 0.01, 0.01, 0.05, 4.0, 0.0004, 0.0001, 0.0001]
+  # 2026-12-30 俯视试验曾把 r P0 收紧到 0.0004；2027-01-01 起固定几何使 r/l/h P0
+  # 始终为 0，此按钮与哨兵2的 EKF 参数相同，保留以兼容既有标定按钮。
+  ekf_p0_diag: [0.01, 0.01, 0.01, 0.01, 0.01, 0.01, 0.05, 4.0, 0, 0, 0]
   ekf_linear_accel_var: 0.25
   ekf_angular_accel_var: 4.0
   R_gimbal2imubody: [0, 1, 0, -1, 0, 0, 0, 0, 1]

@@ -55,6 +55,9 @@ Tracker::Tracker(const std::string & config_path, Solver & solver, bool dt_gap_r
       p0_normal_[i] = value;
     }
   }
+  // C2T75-2：编号机器人固定几何，r=0.2 m、l=h=0。即使标定预设或旧配置把最后三项
+  // P0 写成非零，运行时也强制为 0；目标状态中 r/l/h 的过程噪声 Q 始终为 0。
+  p0_normal_.tail<3>().setZero();
   normal_temp_lost_count_ = max_temp_lost_count_;
 }
 
@@ -296,8 +299,8 @@ bool Tracker::set_target(std::list<Armor> & armors, std::chrono::steady_clock::t
   solver_.solve(armor);
 
   // 根据兵种优化初始化参数
-  // 2027 规则：所有编号机器人（哨兵/1~5 号）统一 4 块小装甲板；
-  // l/h 的初始值固定为 0，初始灵敏度由 ekf_p0_diag 控制，允许估计小幅几何差异。
+  // 2027 规则：所有编号机器人（哨兵/1~5 号）统一 4 块小装甲板；C2T75-2 固定几何
+  // r=0.2 m、l=h=0，Tracker 构造器会强制把 r/l/h 的 P0 置零，不随标定预设改变。
 
   if (armor.name == ArmorName::outpost) {
     Eigen::VectorXd P0_dig{{1, 64, 1, 64, 1, 81, 0.4, 100, 1e-4, 0, 0}};
@@ -310,8 +313,7 @@ bool Tracker::set_target(std::list<Armor> & armors, std::chrono::steady_clock::t
   }
 
   else {
-    // 编号机器人：4 块小装甲板。r/l(半径差)/h(高度差) 均可用观测估计；
-    // 初始灵敏度由 ekf_p0_diag 控制（当前各预设 l/h 均为 1e-4，保持几何稳定）。
+    // 编号机器人：4 块小装甲板；固定 r=0.2 m、l=h=0，r/l/h 的 P0 已在构造器中强制为 0。
     target_ = Target(armor, t, 0.2, 4, p0_normal_, noise_);
   }
 

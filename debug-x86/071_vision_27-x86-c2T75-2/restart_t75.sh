@@ -42,8 +42,10 @@ find_pids() {
   for dir in /proc/[0-9]*; do
     pid="${dir#/proc/}"
     [[ -r "$dir/cmdline" ]] || continue
-    exe="$(readlink -f "$dir/exe" 2>/dev/null || true)"
-    [[ "$exe" == "$EXE" ]] || continue
+    exe="$(readlink "$dir/exe" 2>/dev/null || true)"
+    # A rebuilt executable is shown as "<path> (deleted)" while the old
+    # process is still running; it must still be stopped to avoid duplicates.
+    [[ "$exe" == "$EXE" || "$exe" == "$EXE (deleted)" ]] || continue
     cwd="$(readlink "$dir/cwd" 2>/dev/null || true)"
     [[ "$cwd" == "$ROOT" ]] || continue
     echo "$pid"

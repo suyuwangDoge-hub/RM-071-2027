@@ -260,6 +260,24 @@ class ViewerTests(unittest.TestCase):
         active["ekf_p0_diag"] = full["parameter4"]["ekf_p0_diag"]
         self.assertEqual(matching_calibration_id(active, loaded), "local_1229")
 
+    def test_fixed_geometry_p0_is_forced_on_load_and_write(self):
+        root = Path(__file__).resolve().parents[2]
+        config_text = (root / "configs" / "standard4_T75.yaml").read_text(encoding="utf-8")
+        presets = yaml.safe_load(
+            (root / "configs" / "calibration_presets.yaml").read_text(encoding="utf-8"))
+        polluted = dict(presets["parameter2"])
+        polluted["ekf_p0_diag"] = list(presets["parameter2"]["ekf_p0_diag"])
+        polluted["ekf_p0_diag"][-3:] = [0.123, 0.456, 0.789]
+
+        changed = yaml.safe_load(set_calibration_in_text(config_text, polluted))
+        self.assertEqual(changed["ekf_p0_diag"][-3:], [0, 0, 0])
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "calibration_presets.yaml"
+            path.write_text(yaml.safe_dump({"polluted": polluted}), encoding="utf-8")
+            loaded = load_calibration_presets(path)
+        self.assertEqual(loaded["polluted"]["ekf_p0_diag"][-3:], [0, 0, 0])
+        self.assertEqual(polluted["ekf_p0_diag"][-3:], [0.123, 0.456, 0.789])
+
     def test_calibration_param_buttons_write_presets_and_restart(self):
         root = Path(__file__).resolve().parents[2]
         with tempfile.TemporaryDirectory() as folder:
@@ -364,7 +382,7 @@ class ViewerTests(unittest.TestCase):
                 self.assertEqual(changed4[key], p4[key], key)
             self.assertEqual(changed4["ekf_p0_diag"],
                              [0.01, 0.01, 0.01, 0.01, 0.01, 0.01, 0.05, 4.0,
-                              0.0009, 1e-4, 1e-4])
+                              0, 0, 0])
             self.assertEqual(changed4["ekf_linear_accel_var"], 0.25)
             self.assertEqual(changed4["ekf_angular_accel_var"], 4.0)
             for key in CALIBRATION_KEYS + ("yaw_offset", "pitch_offset") + TUNING_KEYS:
@@ -372,7 +390,9 @@ class ViewerTests(unittest.TestCase):
             self.assertEqual(matching_calibration_id(changed4, w.calibration_presets),
                              "parameter4")
 
-            # 哨兵3 is sentry2 with only the initial r variance tightened.
+            # 哨兵3 originally differed from 哨兵2 only by the r P0. Fixed geometry
+            # now forces both r/l/h P0 tails to zero, so both presets are identical
+            # and matching returns the first one (parameter4).
             w.parameter_buttons["parameter5"].click()
             self.assertEqual(w._start_switch.call_count, 5)
             self.assertEqual(w._start_switch.call_args[0], (True, "标定哨兵3"))
@@ -385,9 +405,9 @@ class ViewerTests(unittest.TestCase):
                     self.assertEqual(changed5[key], changed4[key], key)
             self.assertEqual(changed5["ekf_p0_diag"],
                              [0.01, 0.01, 0.01, 0.01, 0.01, 0.01, 0.05, 4.0,
-                              0.0004, 1e-4, 1e-4])
+                              0, 0, 0])
             self.assertEqual(matching_calibration_id(changed5, w.calibration_presets),
-                             "parameter5")
+                             "parameter4")
 
             # And back to parameter2 (哨兵1), restoring the original config exactly.
             w.parameter_buttons["parameter2"].click()

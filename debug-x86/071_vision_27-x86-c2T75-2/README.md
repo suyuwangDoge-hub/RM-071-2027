@@ -13,7 +13,9 @@ i 的活动目录、重启 T75：`communication_enabled: true`、`fixed_command.
 `precise_fire.min_angular_speed: 2.30`（约 0.366 转/秒）、
 `precise_fire.min_fire_interval_s: 0.62`、`precise_fire.gimbal_tolerance_deg: 2.2`、
 `precise_fire.fire_pulse_ms: 5.0`；
-`ekf_p0_diag` 最后三项 `r/l/h` 初值方差为 **0**（固定几何 `r=0.2 m`、`l=h=0`）。启动即进入“瞄中心点”，允许实际 CAN 发送（仍需 CAN
+`ekf_p0_diag` 最后三项 `r/l/h` 初值方差为 **0**（固定几何 `r=0.2 m`、`l=h=0`）。`Tracker`
+在运行时强制把这三项 P0 清零，五个标定预设和工作台写回也固定写 0，因此标定按钮不会再破坏
+固定几何。启动即进入“瞄中心点”，允许实际 CAN 发送（仍需 CAN
 反馈有效），并按配置打开自动开火。没有相机时可在窗口点“固定值发送”切到无相机固定值模式，
 或把 `fixed_command.enabled` 改成 `true`。精准模式已取消低速/非四板回退：不满足中心瞄准条件
 或跟踪状态不是 `tracking` 时，命令线程收到空目标，输出 `control=false/shoot=false`，保持当前
@@ -35,7 +37,7 @@ i 的活动目录、重启 T75：`communication_enabled: true`、`fixed_command.
 | `precise_fire.min_fire_interval_s` | `0.62` | 两次精准触发的最小间隔（秒）。当前目标约 0.4 转/秒，相邻装甲板物理节拍 `(π/2)/|w| ≈ 0.625 s`，02 包实测中位间隔 0.639 s、平均 0.623 s；先设 0.60 s，2027-01-01 21:41 按要求改为 0.62 s。只限制精准触发，不改变脉冲宽度；跨目标切换和跟踪复位保留。 |
 | `precise_fire.gimbal_tolerance_deg` | `2.2` | 图像时刻云台反馈相对上一周期命令的 yaw/pitch 误差上限。017 包发现 2.0° 时 1/3 号板俯仰误差约 2.13–2.18° 过不了门；提高到 2.2° 后 019 测试四块板都触发。 |
 | `precise_fire.fire_pulse_ms` | `5.0` | 每块板一次资格的脉冲宽度。历史：4 ms → 18 ms → 2027-01-01 按要求改为 5 ms；只控制一次放行后的 `shoot=true` 保持时间，不增加每块板的触发资格。实际出弹数仍由下位机解析。 |
-| 编号机 EKF 初始/过程噪声 | 哨兵3平移噪声 + 固定几何 | `ekf_p0_diag: [0.01, 0.01, 0.01, 0.01, 0.01, 0.01, 0.05, 4.0, 0, 0, 0]`，`ekf_linear_accel_var: 0.25`、`ekf_angular_accel_var: 4.0`。最后三项 `r/l/h` 的 P0 为 0，状态从 `r=0.2、l=h=0` 初始化后不再被观测更新，避免 019 中的半径持续上漂；x/vx/y/vy/z/vz/a/w 与哨兵3一致。 |
+| 编号机 EKF 初始/过程噪声 | 哨兵3平移噪声 + 固定几何 | `ekf_p0_diag: [0.01, 0.01, 0.01, 0.01, 0.01, 0.01, 0.05, 4.0, 0, 0, 0]`，`ekf_linear_accel_var: 0.25`、`ekf_angular_accel_var: 4.0`。最后三项 `r/l/h` 的 P0 为 0，状态从 `r=0.2、l=h=0` 初始化后不再被观测更新，避免 019 中的半径持续上漂；x/vx/y/vy/z/vz/a/w 与哨兵3一致。**运行时强制固定几何：Tracker 构造时把最后三项 P0 无条件清零，即使配置/预设被别处写成非零也不生效。** |
 | `record_mode` / `session_recording.enabled` | `video` / `true` | 保存诊断录像、Session 和工作台 ZIP。 |
 
 0.5 转/秒固定靶的中心估计仍会有厘米级、厘米每秒级抖动：早先 015 包在 `r/l/h` 仍可估计的
@@ -145,7 +147,8 @@ tracking 中心 x/y 标准差从 4.42/2.08 cm 降到 **1.24/0.73 cm**；019 的�
    它会把 `DISPLAY` 默认设为 `:0`、`XAUTHORITY` 指向当前用户的 GDM 授权并先验证显示；
    显示不可用时显式加 `--headless=true`。**不要从 SSH 裸启动 `mt_auto_aim_debug`**：
    本机 `recognition_headless: false` 时 YOLOv5 调试框会调用 `cv::imshow`，无显示会每帧抛
-   GTK 错误并丢弃检测结果，看起来进程仍在但实际看不到目标。
+   GTK 错误并丢弃检测结果，看起来进程仍在但实际看不到目标。脚本也会识别“二进制已重编但
+   旧进程仍在运行”的 `/proc` exe `(deleted)` 状态，先停旧进程再启动，避免两个 T75 同时抢相机/CAN。
 
 6. 默认已经打开 `communication_enabled`，但实际写 CAN 仍要求 `feedback_valid()` 为真。
    确认 `ip link show can0` 正常且下位机反馈有效；没有反馈时 `CBoard::send` 会阻止写 CAN，
@@ -195,16 +198,16 @@ roll2.68 degree，重投影误差 0.1615 px），**哨兵1**（原哨兵/参数2
 （yaw0.70 / pitch1.49 / roll0.65 degree，重投影误差未提供）+ 2026-12-28
 i 机 `AutoTuning_20261228_024740` 的调参；**果冻步兵**（参数3）使用 2026-12-28 新标定
 （相机同理想情况的偏角 yaw0.44 / pitch0.48 / roll0.84 degree，重投影误差 0.1077 px），
-曝光 10 ms、增益 6 dB；**哨兵2**（参数4）与哨兵1同标定、同补偿角和同调参，只把编号机器人
-EKF 初始协方差对角线 `ekf_p0_diag` 改为
-`[0.01, 0.01, 0.01, 0.01, 0.01, 0.01, 0.05, 4.0, 0.0009, 0.0001, 0.0001]`
-（最后两项 `l` 半径差 / `h` 高度差保持 `0.0001` 先验方差），过程噪声使用
-`ekf_linear_accel_var=0.25`、`ekf_angular_accel_var=4.0`；**哨兵3**（参数5）与哨兵2相同，
-只把 `r` 的 P0 从 `0.0009` 收紧到 `0.0004`（σ 3 cm→2 cm），用于俯视时抑制半径塌缩
-（其余三个预设为旧值 P0 `[1, 64, 1, 64, 1, 64, 0.4, 100, 1, 0.0001, 0.0001]`、过程噪声 `100 / 400`）。点击按钮会改写
+曝光 10 ms、增益 6 dB；**哨兵2**（参数4）与哨兵1同标定、同补偿角和同调参，编号机器人
+EKF 的 P0 前八项为 `[0.01, 0.01, 0.01, 0.01, 0.01, 0.01, 0.05, 4.0]`，过程噪声使用
+`ekf_linear_accel_var=0.25`、`ekf_angular_accel_var=4.0`；**哨兵3**（参数5）在固定几何下
+与哨兵2完全相同（原先仅 `r` 的 P0 不同），保留按钮以兼容既有操作。
+固定几何下所有预设最后三项 `r/l/h` P0 均为 0；其余三个预设前八项为旧值
+`[1, 64, 1, 64, 1, 64, 0.4, 100]`、过程噪声 `100 / 400`。点击按钮会改写
 `configs/standard4_T75.yaml` 的标定块、`yaw_offset`/`pitch_offset` 和调参字段
 `exposure_ms`/`gain`/`min_confidence`/`score_threshold`/`nms_threshold`/`use_traditional`/`use_roi`
-以及 `ekf_p0_diag`/`ekf_linear_accel_var`/`ekf_angular_accel_var`，
+以及 `ekf_p0_diag`/`ekf_linear_accel_var`/`ekf_angular_accel_var`（`ekf_p0_diag` 最后三项
+`r/l/h` 强制写 0），
 同时更新 `configs/calibration.yaml` 的相机内参和 R_gimbal2imubody，然后重启 T75（配置只在启动时读入）。
 **参数1** 的补偿角是 Yaw `-2.0` / Pitch `0.0`，**哨兵1 / 哨兵2 / 哨兵3** 是 Yaw `0.1` / Pitch `0.48`，
 **果冻步兵** 是 Yaw `0.44` / Pitch `0.48`。
@@ -212,10 +215,11 @@ EKF 初始协方差对角线 `ekf_p0_diag` 改为
 `score_threshold=0.20`、`nms_threshold=0.30`、`use_traditional=false`、`use_roi=false`。
 启动后按钮选中项按当前 YAML 的五项标定数组、两项补偿角、上述调参字段和三项 EKF 配置自动匹配，
 五个预设之外的手改值五个按钮都不选中。`detecting` 连续漏 2 帧才 `lost` 是 tracker 的全局逻辑，
-因此三版哨兵都使用这项容错；哨兵2 与哨兵1 的差别在 EKF P0 和两项过程噪声，哨兵3 与哨兵2 的差别只有 `r` 的 P0。
-**当前仓库默认 `ekf_p0_diag` 的最后三项 `r/l/h` 为 0，而五个预设仍保存各自的非零值，所以启动时
-五个标定按钮都不会选中；点击任一标定按钮会把 `r/l/h` P0 写回非零值（固定几何失效）并重启 T75。**
-如果要在保留固定几何的同时使用标定按钮，需要另加一个对应预设。
+因此三版哨兵都使用这项容错；固定几何后哨兵2 与哨兵1 的差别在 P0 前八项和两项过程噪声，
+哨兵3 与哨兵2 已完全相同（匹配时先命中哨兵2）。
+**固定几何现在是持久行为：`Tracker` 构造时无条件把编号机器人 `r/l/h` P0 清零，即使配置被
+其它工具写成非零也不生效；五个预设及工作台写回也会把最后三项写为 0。因此点击标定按钮
+不会再破坏固定几何。**
 
 监视窗口里，“上位机 → 下位机”的大号数值只有标注 **TX 快照 · 已提交** 时才是最近一次真正
 提交给 CAN 的帧；标注“这是上位机计算结果（未发送）”或“通信关闭”时只是待发送/计算值。

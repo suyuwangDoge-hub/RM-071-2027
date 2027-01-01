@@ -48,6 +48,22 @@ PRESET_KEYS = CALIBRATION_KEYS + ("yaw_offset", "pitch_offset") + TUNING_KEYS + 
 CALIBRATION_BEGIN = "# ---- CALIBRATION_PRESET_BEGIN ----"
 CALIBRATION_END = "# ---- CALIBRATION_PRESET_END ----"
 
+
+def normalize_fixed_geometry_preset(preset):
+    """Copy a preset with numbered-robot r/l/h P0 pinned to zero.
+
+    C2T75-2 uses fixed 4-armor geometry (r=0.2 m, l=h=0). A calibration
+    preset must never write the last three P0 entries back to non-zero.
+    """
+    if not isinstance(preset, dict):
+        return preset
+    normalized = dict(preset)
+    p0 = preset.get("ekf_p0_diag")
+    if isinstance(p0, list) and len(p0) == 11:
+        normalized["ekf_p0_diag"] = list(p0[:8]) + [0.0, 0.0, 0.0]
+    return normalized
+
+
 CSS = """
 QMainWindow, QWidget#main {background:#eff4fa;}
 QWidget {font-family:'Noto Sans CJK SC','Microsoft YaHei',sans-serif; font-size:12px; color:#213a57;}
@@ -118,6 +134,7 @@ def set_precise_fire_enabled_in_text(text, enabled):
 
 def calibration_block_text(preset):
     """Render one calibration preset into the marked block in standard4_T75.yaml."""
+    preset = normalize_fixed_geometry_preset(preset)
     lines = [
         f"# 当前标定参数: {preset['label']} · {preset.get('caption', '')}",
         f"# 相机同理想情况的偏角: {preset.get('angle_note', '')}",
@@ -130,6 +147,7 @@ def calibration_block_text(preset):
 
 def set_calibration_in_text(text, preset):
     """Replace the marked calibration block, offsets and tuning preset scalars."""
+    preset = normalize_fixed_geometry_preset(preset)
     start = text.find(CALIBRATION_BEGIN)
     end = text.find(CALIBRATION_END, start + 1) if start >= 0 else -1
     if start < 0 or end < 0:
@@ -184,7 +202,7 @@ def load_calibration_presets(path):
         # 仅含部分标定字段的本地自定义预设也要保留；未包含的字段沿用当前值。
         if not all(isinstance(preset.get(key), list) for key in CALIBRATION_KEYS):
             continue
-        presets[str(preset_id)] = preset
+        presets[str(preset_id)] = normalize_fixed_geometry_preset(preset)
     return presets
 
 
