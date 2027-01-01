@@ -1,6 +1,7 @@
 #ifndef AUTO_AIM__SHOOTER_HPP
 #define AUTO_AIM__SHOOTER_HPP
 
+#include <chrono>
 #include <string>
 
 #include "io/command.hpp"
@@ -27,6 +28,11 @@ private:
   double first_tolerance_;
   double second_tolerance_;
   bool auto_fire_;
+  std::chrono::milliseconds fire_interval_{100};
+  std::chrono::milliseconds fire_hold_{20};
+  std::chrono::steady_clock::time_point next_shot_{};
+  std::chrono::steady_clock::time_point pulse_until_{};
+  bool pulse_active_{false};
 };
 }  // namespace auto_aim
 

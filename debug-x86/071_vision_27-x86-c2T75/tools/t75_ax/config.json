@@ -1,0 +1,81 @@
+{
+  "input": "t75_yolov5.onnx",
+  "output_dir": "out",
+  "output_name": "t75_yolov5.axmodel",
+  "target_hardware": "AX650",
+  "npu_mode": "NPU1",
+  "quant": {
+    "input_configs": [
+      {
+        "tensor_name": "v0",
+        "calibration_dataset": "calibration.tar",
+        "calibration_format": "Image",
+        "calibration_size": 56,
+        "calibration_mean": [
+          0,
+          0,
+          0
+        ],
+        "calibration_std": [
+          255,
+          255,
+          255
+        ]
+      }
+    ],
+    "layer_configs": [
+      {
+        "layer_names": [
+          "v523",
+          "v525",
+          "v528",
+          "v531",
+          "v533",
+          "v585",
+          "v587",
+          "v590",
+          "v593",
+          "v595",
+          "v647",
+          "v649",
+          "v652",
+          "v655",
+          "v657",
+          "v658"
+        ],
+        "data_type": "U16"
+      }
+    ]
+  },
+  "input_processors": [
+    {
+      "tensor_name": "v0",
+      "tensor_format": "RGB",
+      "tensor_layout": "NCHW",
+      "src_format": "RGB",
+      "src_layout": "NHWC",
+      "src_dtype": "U8",
+      "mean": [
+        0,
+        0,
+        0
+      ],
+      "std": [
+        255,
+        255,
+        255
+      ]
+    }
+  ],
+  "output_processors": [
+    {
+      "tensor_name": "v658",
+      "dst_perm": [
+        0,
+        1,
+        2
+      ],
+      "output_dtype": "FP32"
+    }
+  ]
+}

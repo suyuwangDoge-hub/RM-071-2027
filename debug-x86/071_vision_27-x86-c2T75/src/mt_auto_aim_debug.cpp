@@ -936,6 +936,8 @@ json run_following(const std::string & config_path, tools::Exiter & exiter,
   if (control_allowed) {
     plotter.emplace("127.0.0.1", 9870, "influx", "vision");
     aimer = std::make_unique<auto_aim::Aimer>(config_path);
+    // Hard-coded current yaw/pitch compensations (2026-12-30).
+    aimer->set_offsets_deg(1.1, -6.35);
     shooter = std::make_unique<auto_aim::Shooter>(config_path);
     commandgener = std::make_unique<auto_aim::multithread::CommandGener>(
       *shooter, *aimer, cboard.get(), *plotter, true);

@@ -77,12 +77,9 @@ bool Tracker::accept_timestamp(std::chrono::steady_clock::time_point t)
       return false;
     }
     last_dt_seconds_ = dt;
-    // --disable-dt-gap-reset completely bypasses the Large-dt guard (no warning,
-    // no state reset), so a slow capture path can keep the true tracker dt.
-    if (dt_gap_reset_enabled_ && state_ != "lost" && dt > 0.1) {
-      tools::logger()->warn("[Tracker] Large dt: {:.3f}s", dt);
-      state_ = "lost";
-    }
+    // 2026-12-30 AX650 low-rate debug: Large-dt state reset removed.
+    // dt is still reported via last_dt_seconds_, but no longer forces the
+    // tracker to "lost". Do not use this change for normal high-rate play.
   }
   last_timestamp_ = t;
   has_last_timestamp_ = true;

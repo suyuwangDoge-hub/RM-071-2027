@@ -1,4 +1,7 @@
 #include "mt_detector.hpp"
+#ifdef T75_AX650
+#include "ax_request.hpp"
+#endif
 
 #include <yaml-cpp/yaml.h>
 
@@ -60,6 +63,21 @@ MultiThreadDetector::MultiThreadDetector(const std::string & config_path, bool d
   auto model_path = yaml[yolo_name + "_model_path"].as<std::string>();
   device_ = yaml["device"].as<std::string>();
 
+  if (device_ == "AX650") {
+#ifdef T75_AX650
+    if (yolo_name != "yolov5") throw std::invalid_argument("AX650 requires T75 yolov5");
+    const auto path = yaml["ax_model_path"].as<std::string>();
+    for (unsigned i = 0; i < request_count; ++i) {
+      auto slot = std::make_unique<RequestSlot>();
+      slot->request = std::make_unique<AxRequest>(path);
+      slots_.push_back(std::move(slot));
+    }
+    tools::logger()->info("[MultiThreadDetector] AX650 NPU: {} requests={}", path, request_count);
+    return;
+#else
+    throw std::runtime_error("AX650 backend not built, configure T75_AX_INCLUDE");
+#endif
+  }
   core_ = std::make_unique<ov::Core>();
   auto model = core_->read_model(model_path);
   ov::preprocess::PrePostProcessor ppp(model);

@@ -1,0 +1,170 @@
+# mt_auto_aim_debug 专用。C2 最多同时处理两个 OpenVINO 请求。
+infer_request_count: 2
+# true 接收 CAN 反馈并允许原有云台跟随；false 不打开 CAN，仍录制视频和数据包。
+# --recognition-only 或 --video 回放会强制关闭通信。auto_fire 由当前配置决定。
+communication_enabled: true
+# 实时监视窗口修改补偿角的回环 UDP 端口（只监听 127.0.0.1）
+live_offset_port: 9871
+# 实时监视窗口修改固定值的回环 UDP 端口（仅 fixed_command.enabled=true 时监听）
+fixed_command_port: 9872
+# 实时监视窗口“开始录制 / 结束录制”的回环 UDP 端口
+recording_control_port: 9874
+# 固定值发送（不走相机/识别，不需要目标）。enabled=true 时程序不打开相机，直接按下面
+# 的 io::Command 全部字段循环发送（yaw/pitch 填度，horizon_distance_m 填米）。
+# 真正上 CAN 仍需 communication_enabled: true 且下位机反馈有效。
+fixed_command:
+  enabled: false
+  control: true
+  shoot: false
+  yaw_deg: 0.0
+  pitch_deg: 0.0
+  horizon_distance_m: 0.0
+# 候选保存策略：top2 / top10（默认）/ all（只影响记录，不影响 NMS 与检测结果）
+diagnostics_candidates: top10
+recognition_headless: false
+record_root: logs/runs
+record_mode: off
+# Sustained full-resolution recording: 150 FPS preset dropped 54/120 records in the short test.
+recognition_max_fps: 30
+record_fps: 30
+record_queue_capacity: 8
+record_segment_frames: 4500
+record_min_free_mb: 256
+
+enemy_color: "red"
+# enemy_color: "blue"
+
+#####-----神经网络参数-----#####
+yolo_name: yolov5
+classify_model: assets/tiny_resnet.onnx
+yolo11_model_path: assets/yolo11.xml
+yolov8_model_path: assets/yolov8.xml
+yolov5_model_path: assets/yolov5.xml
+device: CPU
+min_confidence: 0.75
+# 2026-12-28 i 机 AutoTuning_20261228_024740 最优值：score=0.2 / nms=0.3（yolov5）
+score_threshold: 0.2
+nms_threshold: 0.3
+use_traditional: false
+
+#####-----ROI-----#####
+roi: 
+  x: 420
+  y: 50
+  width: 600
+  height: 600
+
+use_roi: false
+
+#####-----传统方法参数-----#####
+threshold: 150
+max_angle_error: 45 # degree
+min_lightbar_ratio: 1.5
+max_lightbar_ratio: 20
+min_lightbar_length: 8
+min_armor_ratio: 1
+max_armor_ratio: 5
+max_side_ratio: 1.5
+max_rectangular_error: 25 # degree
+
+#####-----tracker参数-----#####
+min_detect_count: 5
+max_temp_lost_count: 15
+outpost_max_temp_lost_count: 75
+# 编号机器人 4 块小装甲板的 EKF 初始协方差对角线：
+# x vx y vy z vz a w r l h；由 calibration_presets.yaml 按按钮写回。
+ekf_p0_diag: [0.01, 0.01, 0.01, 0.01, 0.01, 0.01, 0.05, 4.0, 0.0004, 0.0001, 0.0001]
+# EKF 过程噪声；哨兵2/哨兵3预设写回 0.25 / 4.0，其余预设为 100 / 400。
+ekf_linear_accel_var: 0.25
+ekf_angular_accel_var: 4.0
+
+#####-----aimer参数-----#####
+yaw_offset: 1.1
+pitch_offset: -6.35
+comming_angle: 60 # degree
+leaving_angle: 20 # degree
+decision_speed: 8 # rad/s
+high_speed_delay_time: 0.015 # s
+low_speed_delay_time: 0.015 # s
+
+#####-----shooter参数-----#####
+first_tolerance: 1.5
+second_tolerance: 1.0
+judge_distance: 2 #距离判断阈值
+auto_fire: true # 自动开火已启用
+fire_interval_ms: 70
+fire_hold_ms: 20
+
+camera_name: "hikrobot"
+exposure_ms: 10
+gain: 6
+vid_pid: "2bdf:0001"
+
+# -------------------- T75 标定参数（参数1/哨兵1/果冻步兵/哨兵2/哨兵3） --------------------
+# 数值和备注见 configs/calibration_presets.yaml；窗口右上角按钮会切换并重启 T75。
+# ---- CALIBRATION_PRESET_BEGIN ----
+# 当前标定参数: 果冻步兵 · 果冻步兵
+# 相机同理想情况的偏角: yaw0.37 pitch0.70 roll0.50 degree
+# 重投影误差: 0.1061px
+R_gimbal2imubody: [0, -1, 0, 1, 0, 0, 0, 0, 1]
+R_camera2gimbal: [-0.006264288482926705, 0.01226516966239418, 0.9999051576539424, -0.9999424057604943, 0.008637261257802287, -0.006370469361000422, -0.008714576967222724, -0.9998874753346584, 0.012210356963053837]
+t_camera2gimbal: [0.12457197658804454, -0.0880225877488816, 0.02699986295323761]
+camera_matrix: [1760.0651193533101, 0, 717.9099462309913, 0, 1760.2292980066165, 483.3668991689061, 0, 0, 1]
+distort_coeffs: [-0.06383436493367246, 0.1651490016618241, -0.001256754982034768, -0.0003989074425129754, 0]
+# ---- CALIBRATION_PRESET_END ----
+
+# PnP/工作台包用内参文件（本机标定；换相机时按机器切换）
+pnp_calibration: configs/calibration.yaml
+
+#####-----cboard参数-----#####
+quaternion_canid: 0x100
+bullet_speed_canid: 0x101
+send_canid: 0xff
+can_interface: "can0"
+can_backend: "socketcan"
+can_tx_enabled: true
+can_protocol_verified: true
+imu_timeout_ms: 100
+feedback_timeout_ms: 100
+# true=必须同时收到 0x100 四元数和 0x101 状态帧才允许 TX；false=只看四元数
+# （i 当前用 false；没有 0x101 时弹速用 23 m/s 回退放行）
+require_status_feedback: false
+
+#####-----gimbal参数-----#####
+com_port: "/dev/gimbal"
+
+#####-----planner-----#####
+fire_thresh: 0.003
+
+max_yaw_acc: 50
+Q_yaw: [9e6, 0]
+R_yaw: [1]
+
+max_pitch_acc: 100
+Q_pitch: [9e6,0]
+R_pitch: [1]
+
+#####-----buff_detector参数-----#####
+model: "assets/yolo11_buff_int8.xml"
+
+#####-----buff_aimer参数-----#####
+fire_gap_time: 0.520   # s
+predict_time: 0.100     # s
+
+#####-----session_recording参数（工作台 Session，手动开始/结束并导出 zip）-----#####
+session_recording:
+  enabled: true
+  manual_start: true   # true=等窗口按钮开始；false=启动 T75 自动开始录制
+  output_dir: sessions
+  record_raw_video: true
+  record_telemetry: true
+  record_events: true
+  video_fps: 30
+  max_segment_frames: 0
+  min_free_mb: 256
+  flush_interval_s: 1.0
+
+# 机械参考点在云台坐标系中的位置
+# 单位：m，正方向依据实际云台坐标系定义
+# 尚未完成机械标定
+muzzle_translation_gimbal: [0.0, 0.0, 0.0]

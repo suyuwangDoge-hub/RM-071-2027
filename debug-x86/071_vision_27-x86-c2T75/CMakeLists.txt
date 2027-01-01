@@ -155,3 +155,6 @@ if(ament_cmake_FOUND AND rclcpp_FOUND AND std_msgs_FOUND AND rosidl_typesupport_
 else()
     message(STATUS "ROS2 environment not found, skipping ROS2-related code.")
 endif()
+
+add_executable(t75_replay EXCLUDE_FROM_ALL tools/t75_ax/t75_replay.cpp)
+target_link_libraries(t75_replay ${OpenCV_LIBS} fmt::fmt yaml-cpp tools io auto_aim)

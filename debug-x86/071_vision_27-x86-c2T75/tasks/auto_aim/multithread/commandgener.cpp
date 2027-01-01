@@ -47,10 +47,10 @@ void CommandGener::generate_command()
     std::optional<Input> input;
     {
       std::lock_guard<std::mutex> lock(mtx_);
-      if (latest_ && tools::delta_time(std::chrono::steady_clock::now(), latest_->t) < 0.2) {
-        input = latest_;
-      } else
-        input = std::nullopt;
+      // 2026-12-30 AX650 low-rate debug: the 0.2 s stale-input gate was removed.
+      // Always use the newest tracker result; its real image timestamp is still
+      // carried into Aimer telemetry and delay compensation.
+      input = latest_;
     }
     if (input) {
       auto command = aimer_.aim(input->targets_, input->t, input->bullet_speed);

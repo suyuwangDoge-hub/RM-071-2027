@@ -1,0 +1,147 @@
+#!/usr/bin/env python3
+"""AX650 只读日志窗口。仅查看已保存的反馈，无设备和网络接口。"""
+import datetime as dt
+import json
+import math
+import os
+from pathlib import Path
+import sys
+import time
+
+RUNS = Path(__file__).resolve().parent.parent / "logs" / "runs"
+TZ = dt.timezone(dt.timedelta(hours=8))
+# UI freshness limits, not a sensor timeout or a control setting.
+MAX_IDLE = 5.0
+MAX_AGE = 12.0
+
+def latest_row(path):
+    with path.open("rb") as stream:
+        end = stream.seek(0, os.SEEK_END)
+        start = max(0, end - 160 * 1024)
+        stream.seek(start)
+        buf = stream.read(end - start)
+    # Never consume a partially written line.
+    lines = buf.split(b"\n")
+    for line in reversed(lines[1 if start else 0:-1]):
+        if line.strip():
+            return json.loads(line)
+    return None
+
+def present(row, meta, now, modified, state):
+    obs = row.get("communication_snapshot_observed_host_ns")
+    if not isinstance(obs, int) or obs <= 0:
+        return "没有反馈时间", None, "—", None
+    wall = (int(meta["started_wall_unix_ns"]) - int(meta["started_steady_ns"]) + obs) / 1e9
+    stamp = dt.datetime.fromtimestamp(wall, TZ).strftime("%H:%M:%S")
+    age = now - wall
+    if state and state != "running":
+        return "记录已结束", None, stamp, age
+    if age < -1.0 or now < modified - 1.0:
+        return "时间异常", None, stamp, None
+    if now - modified >= MAX_IDLE or age >= MAX_AGE:
+        return "记录已过期", None, stamp, age
+    comm = row.get("communication") or {}
+    feedback = comm.get("feedback") or {}
+    value = feedback.get("bullet_speed")
+    if not (feedback.get("valid") and feedback.get("protocol_verified")
+            and (comm.get("comm") or {}).get("rx_active")
+            and type(value) in (int, float) and math.isfinite(value) and value >= 0):
+        return "无有效反馈", None, stamp, age
+    return "日志更新中", float(value), stamp, max(age, 0.0)
+
+class Reader:
+    def __init__(self, root=RUNS):
+        self.root = root
+        self.key = self.row = self.meta = None
+
+    def read(self):
+        empty = ("等待记录", None, "—", None)
+        try:
+            paths = (p for p in self.root.iterdir()
+                     if p.name.split("_")[0].isdigit() and p.is_dir() and not p.is_symlink())
+            folder = max(paths, key=lambda p: int(p.name.split("_")[0]), default=None)
+            if not folder:
+                return empty
+            f = folder / "frames.jsonl"
+            st = f.stat()
+            key = (folder, st.st_ino, st.st_size, st.st_mtime_ns)
+            if key != self.key:
+                meta = self.meta
+                if not self.key or self.key[0] != folder:
+                    meta = json.loads((folder / "run.json").read_text(encoding="utf-8"))
+                row = latest_row(f)
+                if not row:
+                    return empty
+                self.key, self.row, self.meta = key, row, meta
+            statefile = folder / "status.json"
+            state = json.loads(statefile.read_text(encoding="utf-8")).get("finish_state") if statefile.exists() else None
+            return present(self.row, self.meta, time.time(), st.st_mtime, state)
+        except FileNotFoundError:
+            return empty
+        except (OSError, ValueError, AttributeError, KeyError, TypeError, OverflowError):
+            return "记录暂不可读", None, "—", None
+
+def main():
+    from PyQt5 import QtCore, QtGui, QtWidgets
+    app = QtWidgets.QApplication(sys.argv)
+    app.setApplicationName("FeedbackLog")
+    app.setFont(QtGui.QFont("WenQuanYi Micro Hei", 10))
+    w = QtWidgets.QWidget(None, QtCore.Qt.Window | QtCore.Qt.WindowStaysOnTopHint
+                          | QtCore.Qt.WindowCloseButtonHint | QtCore.Qt.WindowMinimizeButtonHint)
+    w.setWindowTitle("下位机弹速 · 只读日志")
+    w.setStyleSheet("QWidget {color: #192e49; background: #f8fafc;} QLabel {background: transparent;}")
+    w.setAttribute(QtCore.Qt.WA_ShowWithoutActivating)
+    box = QtWidgets.QVBoxLayout(w)
+    box.setContentsMargins(20, 15, 20, 15)
+    box.setSpacing(7)
+    def label(text, style):
+        widget = QtWidgets.QLabel(text)
+        widget.setStyleSheet(style)
+        widget.setTextFormat(QtCore.Qt.PlainText)
+        return widget
+    h = QtWidgets.QHBoxLayout()
+    h.addWidget(label("下位机反馈弹速", "font-size:16px; font-weight:600;"))
+    h.addStretch()
+    tag = label("", "")
+    h.addWidget(tag)
+    box.addLayout(h)
+    center = QtWidgets.QHBoxLayout()
+    center.setSpacing(10)
+    value = label("—", "font-family:'DejaVu Sans'; font-size:52px; font-weight:700;")
+    center.addWidget(value)
+    center.addWidget(label("m/s", "font-size:19px; color:#496078; padding-top:20px;"))
+    center.addStretch()
+    box.addLayout(center)
+    divider = QtWidgets.QFrame()
+    divider.setFixedHeight(1)
+    divider.setStyleSheet("background:#d8e1ea;")
+    box.addWidget(divider)
+    footer = QtWidgets.QHBoxLayout()
+    stamp = label("", "font-size:14px; color:#435972;")
+    age = label("", "font-size:14px; color:#435972;")
+    footer.addWidget(stamp)
+    footer.addStretch()
+    footer.addWidget(age)
+    box.addLayout(footer)
+    reader = Reader()
+    def tick():
+        state, val, ts, lag = reader.read()
+        if tag.text() != state:
+            tag.setText(state)
+            ink, paper = ("#00625b", "#d8f3ed") if val is not None else ("#87460b", "#ffebce")
+            tag.setStyleSheet("font-size:13px; padding:3px 9px; border-radius:6px; color:"+ink+"; background:"+paper+";")
+        value.setText(f"{val:.2f}" if val is not None else "—")
+        stamp.setText("记录时间  " + ts)
+        age.setText((f"{lag:.1f} 秒前" if lag < 120 else "超过 2 分钟") if lag is not None and lag >= 0 else "只读日志")
+    tick()
+    timer = QtCore.QTimer(w)
+    timer.timeout.connect(tick)
+    timer.start(1000)
+    w.setFixedSize(max(338, w.sizeHint().width()), max(168, w.sizeHint().height()))
+    screen = app.primaryScreen().availableGeometry()
+    w.move(screen.right() - w.width() - 26, screen.top() + 42)
+    w.show()
+    return app.exec_()
+
+if __name__ == "__main__":
+    raise SystemExit(main())

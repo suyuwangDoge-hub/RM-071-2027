@@ -57,6 +57,8 @@ YOLOV5::YOLOV5(const std::string & config_path, bool debug)
 
   save_path_ = "imgs";
   std::filesystem::create_directory(save_path_);
+  // MultiThreadDetector uses this instance only for postprocessing.
+  if (device_ == "AX650") return;
   auto model = core_.read_model(model_path_);
   ov::preprocess::PrePostProcessor ppp(model);
   auto & input = ppp.input();
@@ -82,6 +84,7 @@ YOLOV5::YOLOV5(const std::string & config_path, bool debug)
 
 std::list<Armor> YOLOV5::detect(const cv::Mat & raw_img, int frame_count)
 {
+  if (device_ == "AX650") throw std::logic_error("Use MultiThreadDetector with AX650");
   const auto detection_start = Clock::now();
   if (raw_img.empty()) {
     if (diagnostics_enabled_) diagnostics_ = {{"available", false}, {"reason", "empty_image"}};

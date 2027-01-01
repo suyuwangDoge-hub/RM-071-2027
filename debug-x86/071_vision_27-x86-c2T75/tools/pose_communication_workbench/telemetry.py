@@ -108,6 +108,15 @@ def derive_udp(item):
                 value = f.get("project/feedback/" + key)
                 if number(value):
                     d["feedback_" + key] = value
+    # T75 main publishes the solver's R_gimbal2imubody-transformed attitude in
+    # degrees.  Only this stream is in the same frame as command/TX; the raw
+    # CAN quaternion above intentionally remains available as the feedback line.
+    gy = f.get("vision/gimbal_yaw", f.get("vision/debug/gimbal_yaw"))
+    gp = f.get("vision/gimbal_pitch", f.get("vision/debug/gimbal_pitch"))
+    if number(gy) and number(gp):
+        d["gimbal_valid"] = True
+        d["gimbal_yaw_deg"] = float(gy)
+        d["gimbal_pitch_deg"] = float(gp)
     for ax in ("rx", "tx"):
         value = f.get("project/comm/" + ax + "_rate_hz")
         if number(value):
@@ -162,7 +171,7 @@ class Monitor:
         """Forget the previous process's UDP state, preserving the independent CAN stream."""
         self.times["udp"].clear()
         self.expired.discard("udp")
-        for name in ("command", "feedback", "tx", "legacy", "comm", "recording"):
+        for name in ("command", "feedback", "tx", "gimbal", "legacy", "comm", "recording"):
             self.last.pop(name, None)
 
     def observe(self, item):
@@ -200,7 +209,7 @@ class Monitor:
             if item.get("parse_error"):
                 self.issue("invalid", "UDP 格式错误", d)
             d.update(derive_udp(item))
-            for key in ("command", "feedback", "tx"):
+            for key in ("command", "feedback", "tx", "gimbal"):
                 if key + "_valid" in d:
                     self.last[key] = d
             if "recording_active" in d:
@@ -244,6 +253,7 @@ class Monitor:
         tx = current("tx", 350)
         can = current("can", self.cfg.get("imu_timeout_ms", 100))
         fb = current("feedback", 250)
+        gimbal = current("gimbal", 1200)
         rec = current("recording", 350)
         for key in ("reported_tx_hz", "reported_rx_hz"):
             row[key] = comm.get(key)
@@ -267,6 +277,13 @@ class Monitor:
                 if cmd.get(key) is not None:
                     row[key] = cmd[key]
             row["fixed_command"] = cmd.get("fixed_command")
+        # Solver gimbal attitude already has R_gimbal2imubody applied and is in
+        # the same yaw/pitch frame as the upper command.  Keep it separate from
+        # raw CAN feedback so both views remain available.
+        row["gimbal_valid"] = bool(gimbal.get("gimbal_valid"))
+        if row["gimbal_valid"]:
+            row["gimbal_yaw_deg"] = gimbal.get("gimbal_yaw_deg")
+            row["gimbal_pitch_deg"] = gimbal.get("gimbal_pitch_deg")
         if not cmd and legacy:
             put(row, "legacy_unverified", pair(legacy, "legacy_unverified_", "_deg"))
         age = tx.get("tx_age_ms")

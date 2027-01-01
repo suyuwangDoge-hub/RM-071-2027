@@ -519,7 +519,8 @@ class Workbench(QMainWindow):
         chart_series = (
             ("cmd", "指令", BLUE),
             ("tx", "实际 TX", VIOLET),
-            ("fb", "反馈", GREEN),
+            ("fb", "反馈（原始IMU）", GREEN),
+            ("gimbal", "云台（变换后）", ORANGE),
         )
         self.trend_yaw = LiveTrend("Yaw · 指令 / TX / 反馈", "°",
             [(f"{k}_yaw", text, color) for k, text, color in chart_series])
@@ -589,7 +590,7 @@ class Workbench(QMainWindow):
         self._update_recording_state(r)
         sample = {"t_s": r.get("t_s")}
         for source, prefix in (
-            ("cmd", "command"), ("tx", "tx"), ("fb", "feedback"),
+            ("cmd", "command"), ("tx", "tx"), ("fb", "feedback"), ("gimbal", "gimbal"),
         ):
             for axis in ("yaw", "pitch"):
                 value = r.get(f"{prefix}_{axis}_deg")
