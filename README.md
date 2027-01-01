@@ -66,3 +66,5 @@ bash run_phase1.sh
 2027-01-02 05:13：按“曝光改为11ms”，当前曝光与“哨兵”预设从 11.5 ms 改为 11.0 ms，相机回读 11000 µs；哨兵1 仍 12.5 ms。重启 T75 后 PID 56957，最新 run 配置确认，监视服务已重载，无活动 Session。转速门槛保持 0.0，其他开火/跟踪参数未改。
 
 2027-01-02 05:22：按“延迟改为100”，Aimer 的 `high_speed_delay_time` 与 `low_speed_delay_time` 从 0.015 s 同时改为 0.100 s（100 ms），`decision_speed: 8` 不变；曝光 11.0 ms、转速门槛 0.0 等保持。`precise_aim_test` 使用新配置通过，重启 T75 为 PID 72674，run 配置及最近 40 帧 `aimer.delay_s=0.100` 均确认，当前低速分支，`auto_fire: true`，无录制占用。
+
+2027-01-02 05:27：按“改为700”，Aimer 的 `high_speed_delay_time` 与 `low_speed_delay_time` 从 0.100 s 同时改为 0.700 s（700 ms），`decision_speed: 8` 不变。`precise_aim_test` 通过，重启 T75 为 PID 82895，最新 run 配置及最近 30 帧 `aimer.delay_s=0.700` 均确认，当前低速分支，无录制占用。
