@@ -83,7 +83,7 @@ parameter4:
   yaw_offset: 0.3
   pitch_offset: 0.48
   # 与哨兵1相同：2026-12-28 i 机 AutoTuning_20261228_024740 的最佳值（目标分 0.135）
-  exposure_ms: 11.5
+  exposure_ms: 11.0
   gain: 16.908899307250977
   min_confidence: 0.75
   score_threshold: 0.2

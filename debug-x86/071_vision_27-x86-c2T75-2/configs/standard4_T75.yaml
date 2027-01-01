@@ -112,7 +112,7 @@ precise_fire:
   fire_pulse_ms: 5.0            # 一个装甲板只放行一次的脉冲宽度；2027-01-01 从18ms改为5ms
 
 camera_name: "hikrobot"
-exposure_ms: 11.5
+exposure_ms: 11.0
 gain: 16.908899307250977
 vid_pid: "2bdf:0001"
 
