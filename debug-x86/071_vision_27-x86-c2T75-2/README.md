@@ -210,7 +210,8 @@ EKF 的 P0 前八项为 `[0.01, 0.01, 0.01, 0.01, 0.01, 0.01, 0.05, 4.0]`，过�
 以及 `ekf_p0_diag`/`ekf_linear_accel_var`/`ekf_angular_accel_var`（`ekf_p0_diag` 最后三项
 `r/l/h` 强制写 0），
 同时更新 `configs/calibration.yaml` 的相机内参和 R_gimbal2imubody，然后重启 T75（配置只在启动时读入）。
-**参数1** 的补偿角是 Yaw `-2.0` / Pitch `0.0`，**哨兵1 / 哨兵** 是 Yaw `0.1` / Pitch `0.48`，
+**参数1** 的补偿角是 Yaw `-2.0` / Pitch `0.0`，**哨兵1** 是 Yaw `0.1` / Pitch `0.48`，
+**哨兵** 是 Yaw `0.3` / Pitch `0.48`，
 **果冻步兵** 是 Yaw `0.44` / Pitch `0.48`。
 **哨兵1 / 哨兵** 的调参值为曝光 `12.5 ms`、增益 `16.9089 dB`、`min_confidence=0.75`（保持原值）、
 `score_threshold=0.20`、`nms_threshold=0.30`、`use_traditional=false`、`use_roi=false`。

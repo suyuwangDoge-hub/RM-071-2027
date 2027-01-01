@@ -80,7 +80,7 @@ parameter4:
   caption: 哨兵
   angle_note: yaw0.70 pitch1.49 roll0.65 degree
   reprojection_note: 未提供
-  yaw_offset: 0.1
+  yaw_offset: 0.3
   pitch_offset: 0.48
   # 与哨兵1相同：2026-12-28 i 机 AutoTuning_20261228_024740 的最佳值（目标分 0.135）
   exposure_ms: 12.5

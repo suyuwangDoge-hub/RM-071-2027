@@ -82,7 +82,7 @@ ekf_linear_accel_var: 0.25
 ekf_angular_accel_var: 4.0
 
 #####-----aimer参数-----#####
-yaw_offset: 0.1
+yaw_offset: 0.3
 pitch_offset: 0.48
 comming_angle: 60 # degree
 leaving_angle: 20 # degree
