@@ -3,6 +3,7 @@
 #include <yaml-cpp/yaml.h>
 
 #include <cmath>
+#include <limits>
 #include <vector>
 #include <stdexcept>
 
@@ -56,8 +57,13 @@ io::Command Aimer::aim(
   debug = {};
   debug.image_time = timestamp;
   debug.raw_bullet_speed = bullet_speed;
-  if (targets.empty()) return {false, false, 0, 0};
+  if (targets.empty()) {
+    lock_.reset();
+    return {false, false, 0, 0};
+  }
   auto target = targets.front();
+  if (lock_ && (!target.jumped || lock_->name != target.name || lock_->type != target.armor_type))
+    lock_.reset();
 
   auto ekf = target.ekf();
   debug.high_speed_branch = target.ekf_x()[7] > decision_speed_;
@@ -87,7 +93,9 @@ io::Command Aimer::aim(
   }
 
   debug.base_time = future;
-  auto aim_point0 = choose_aim_point(target);
+  // 初选和迭代都只参考上一次的锁定结果，不能提前锁住初选的板。
+  int selected_id = -1;
+  auto aim_point0 = choose_aim_point(target, selected_id);
   debug_aim_point = aim_point0;
   if (!aim_point0.valid) {
     debug.status = 1;
@@ -119,7 +127,7 @@ io::Command Aimer::aim(
     iteration_target[iter].predict(predict_time);
 
     // 计算瞄准点
-    auto aim_point = choose_aim_point(iteration_target[iter]);
+    auto aim_point = choose_aim_point(iteration_target[iter], selected_id);
     debug_aim_point = aim_point;
     if (!aim_point.valid) {
       debug.status = 1;
@@ -148,6 +156,12 @@ io::Command Aimer::aim(
     }
     prev_fly_time = current_traj.fly_time;
   }
+
+  // 只记录最后一次预测选出的普通目标装甲板。
+  if (selected_id >= 0)
+    lock_ = ArmorLock{target.name, target.armor_type, selected_id};
+  else
+    lock_.reset();
 
   // 计算最终角度
   Eigen::Vector3d final_xyz = debug_aim_point.xyza.head(3);
@@ -181,8 +195,9 @@ io::Command Aimer::aim(
   return command;
 }
 
-AimPoint Aimer::choose_aim_point(const Target & target)
+AimPoint Aimer::choose_aim_point(const Target & target, int & selected_id) const
 {
+  selected_id = -1;
   Eigen::VectorXd ekf_x = target.ekf_x();
   std::vector<Eigen::Vector4d> armor_xyza_list = target.armor_xyza_list();
   auto armor_num = armor_xyza_list.size();
@@ -201,32 +216,28 @@ AimPoint Aimer::choose_aim_point(const Target & target)
 
   // 不考虑小陀螺
   if (std::abs(target.ekf_x()[8]) <= 2 && target.name != ArmorName::outpost) {
-    // 选择在可射击范围内的装甲板
-    std::vector<int> id_list;
+    // 在预测时刻比较与车体正对方向的偏角。旧板也必须在原有候选范围内。
+    constexpr double switch_margin = 5.0 * CV_PI / 180.0;
+    int best_id = -1;
+    double best_error = std::numeric_limits<double>::infinity();
+    double locked_error = std::numeric_limits<double>::infinity();
     for (int i = 0; i < armor_num; i++) {
-      if (std::abs(delta_angle_list[i]) > 60 / 57.3) continue;
-      id_list.push_back(i);
+      const double error = std::abs(delta_angle_list[i]);
+      if (!std::isfinite(error) || error > 60 / 57.3) continue;
+      if (lock_ && i == lock_->id) locked_error = error;
+      if (error < best_error) {
+        best_id = i;
+        best_error = error;
+      }
     }
-    // 绝无可能
-    if (id_list.empty()) {
+    if (best_id < 0) {
       tools::logger()->warn("Empty id list!");
       return {false, armor_xyza_list[0]};
     }
 
-    // 锁定模式：防止在两个都呈45度的装甲板之间来回切换
-    if (id_list.size() > 1) {
-      int id0 = id_list[0], id1 = id_list[1];
-
-      // 未处于锁定模式时，选择delta_angle绝对值较小的装甲板，进入锁定模式
-      if (lock_id_ != id0 && lock_id_ != id1)
-        lock_id_ = (std::abs(delta_angle_list[id0]) < std::abs(delta_angle_list[id1])) ? id0 : id1;
-
-      return {true, armor_xyza_list[lock_id_]};
-    }
-
-    // 只有一个装甲板在可射击范围内时，退出锁定模式
-    lock_id_ = -1;
-    return {true, armor_xyza_list[id_list[0]]};
+    // 两块板偏角接近时保留旧板，新板领先超过 5° 或旧板失效时立即切换。
+    selected_id = (lock_ && locked_error <= best_error + switch_margin) ? lock_->id : best_id;
+    return {true, armor_xyza_list[selected_id]};
   }
 
   double coming_angle, leaving_angle;

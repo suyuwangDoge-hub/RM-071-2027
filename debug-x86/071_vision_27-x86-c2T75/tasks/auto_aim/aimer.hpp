@@ -5,6 +5,7 @@
 #include <atomic>
 #include <chrono>
 #include <list>
+#include <optional>
 
 #include "io/cboard.hpp"
 #include "io/command.hpp"
@@ -54,12 +55,18 @@ private:
   std::atomic<double> pitch_offset_{0.0};
   double comming_angle_;
   double leaving_angle_;
-  double lock_id_ = -1;
+  struct ArmorLock
+  {
+    ArmorName name;
+    ArmorType type;
+    int id;
+  };
+  std::optional<ArmorLock> lock_;
   double high_speed_delay_time_;
   double low_speed_delay_time_;
   double decision_speed_;
 
-  AimPoint choose_aim_point(const Target & target);
+  AimPoint choose_aim_point(const Target & target, int & selected_id) const;
 };
 
 }  // namespace auto_aim
