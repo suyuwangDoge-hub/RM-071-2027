@@ -64,7 +64,7 @@ void test_between_plates_blocks_trigger()
   require(result.nearest_error_rad > kPi / 4 - 1e-9, "nearest error should be 45 degrees");
 }
 
-void test_right_of_center_plate_is_not_selected()
+void test_left_of_center_plate_is_not_selected()
 {
   const Eigen::Vector2d center(4.0, 0.0);
   const double phase = 10.0 * kPi / 180.0;
@@ -73,20 +73,34 @@ void test_right_of_center_plate_is_not_selected()
     armors, center, 0.1, 6.0 / 57.3, 0.06);
 
   // phase +10°: plate 0 is 10° to the right, while plate 3 is 80° to the left.
-  require(result.nearest_armor == 3, "the nearest left plate must be selected");
-  require(!result.aligned, "a right-side plate must not grant a fire window");
-  require(result.aligned_armor == -1, "no armor may be aligned from the right side");
+  require(result.nearest_armor == 0, "the right-side plate must be selected");
+  require(!result.aligned, "10 degrees right is outside the 6 degree window");
+  require(result.aligned_armor == -1, "no armor may be aligned at 10 degrees");
   require(
-    std::abs(result.nearest_error_rad - 80.0 * kPi / 180.0) < 1e-9,
-    "the left candidate error must be reported");
+    std::abs(result.nearest_error_rad - 10.0 * kPi / 180.0) < 1e-9,
+    "the right candidate error must be reported");
 
+  // A right-side plate inside 6 degrees must be selected and aligned.
+  const double right_phase = 5.0 * kPi / 180.0;
+  const auto right_armors = make_armors(center, 0.2, right_phase, 0.1);
+  const auto right_result = auto_aim::evaluate_center_line_alignment(
+    right_armors, center, 0.1, 6.0 / 57.3, 0.06);
+  require(right_result.nearest_armor == 0, "the right-side plate should be selected");
+  require(right_result.aligned, "a right-side plate inside tolerance should be accepted");
+  require(right_result.aligned_armor == 0, "aligned right plate index mismatch");
+
+  // phase -5°: plate 0 is 5° to the left and must not be selected even though
+  // it is inside the angle window; the nearest eligible right plate is 85° away.
   const double left_phase = -5.0 * kPi / 180.0;
   const auto left_armors = make_armors(center, 0.2, left_phase, 0.1);
   const auto left_result = auto_aim::evaluate_center_line_alignment(
     left_armors, center, 0.1, 6.0 / 57.3, 0.06);
-  require(left_result.nearest_armor == 0, "the left-side plate should be selected");
-  require(left_result.aligned, "a left-side plate inside tolerance should be accepted");
-  require(left_result.aligned_armor == 0, "aligned left plate index mismatch");
+  require(left_result.nearest_armor == 1, "the nearest right plate must be selected");
+  require(!left_result.aligned, "a left-side plate must not grant a fire window");
+  require(left_result.aligned_armor == -1, "no armor may be aligned from the left side");
+  require(
+    std::abs(left_result.nearest_error_rad - 85.0 * kPi / 180.0) < 1e-9,
+    "the right candidate error must be reported");
 }
 
 void test_off_axis_center_uses_true_line_of_fire()
@@ -120,7 +134,7 @@ int main()
     test_front_plate_on_center_line();
     test_quarter_turn_switches_plate();
     test_between_plates_blocks_trigger();
-    test_right_of_center_plate_is_not_selected();
+    test_left_of_center_plate_is_not_selected();
     test_off_axis_center_uses_true_line_of_fire();
     test_height_mismatch_blocks_trigger();
   } catch (const std::exception & error) {
