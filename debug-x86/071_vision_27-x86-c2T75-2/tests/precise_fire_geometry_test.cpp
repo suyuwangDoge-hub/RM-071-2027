@@ -64,6 +64,31 @@ void test_between_plates_blocks_trigger()
   require(result.nearest_error_rad > kPi / 4 - 1e-9, "nearest error should be 45 degrees");
 }
 
+void test_right_of_center_plate_is_not_selected()
+{
+  const Eigen::Vector2d center(4.0, 0.0);
+  const double phase = 10.0 * kPi / 180.0;
+  const auto armors = make_armors(center, 0.2, phase, 0.1);
+  const auto result = auto_aim::evaluate_center_line_alignment(
+    armors, center, 0.1, 6.0 / 57.3, 0.06);
+
+  // phase +10°: plate 0 is 10° to the right, while plate 3 is 80° to the left.
+  require(result.nearest_armor == 3, "the nearest left plate must be selected");
+  require(!result.aligned, "a right-side plate must not grant a fire window");
+  require(result.aligned_armor == -1, "no armor may be aligned from the right side");
+  require(
+    std::abs(result.nearest_error_rad - 80.0 * kPi / 180.0) < 1e-9,
+    "the left candidate error must be reported");
+
+  const double left_phase = -5.0 * kPi / 180.0;
+  const auto left_armors = make_armors(center, 0.2, left_phase, 0.1);
+  const auto left_result = auto_aim::evaluate_center_line_alignment(
+    left_armors, center, 0.1, 6.0 / 57.3, 0.06);
+  require(left_result.nearest_armor == 0, "the left-side plate should be selected");
+  require(left_result.aligned, "a left-side plate inside tolerance should be accepted");
+  require(left_result.aligned_armor == 0, "aligned left plate index mismatch");
+}
+
 void test_off_axis_center_uses_true_line_of_fire()
 {
   const Eigen::Vector2d center(4.0, 1.0);
@@ -95,6 +120,7 @@ int main()
     test_front_plate_on_center_line();
     test_quarter_turn_switches_plate();
     test_between_plates_blocks_trigger();
+    test_right_of_center_plate_is_not_selected();
     test_off_axis_center_uses_true_line_of_fire();
     test_height_mismatch_blocks_trigger();
   } catch (const std::exception & error) {

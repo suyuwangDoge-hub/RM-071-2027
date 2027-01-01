@@ -28,6 +28,8 @@ inline double wrap_angle_pi(double angle)
 // 云台位于世界坐标系原点，中心瞄准的枪线是“原点 -> 目标旋转中心”。
 // armor_xyza_list 中每块装甲板都位于“中心 - r * (cos a, sin a)”。
 // 因此当装甲板相对中心的半径向量指向枪口（-center）时，它正压在预计枪线上。
+// C2T75-2 的开火选板只取中心线左侧（相对枪线的有符号角误差 <= 0）的板；
+// 在这些板中再取绝对误差最小者，右侧板永远不获得开火资格。
 inline CenterLineAlignment evaluate_center_line_alignment(
   const std::vector<Eigen::Vector4d> & armors, const Eigen::Vector2d & target_center,
   double aim_z, double alignment_tolerance_rad, double vertical_tolerance_m)
@@ -44,8 +46,11 @@ inline CenterLineAlignment evaluate_center_line_alignment(
     const Eigen::Vector2d radial(armors[i].x() - target_center.x(), armors[i].y() - target_center.y());
     if (radial.norm() < 1e-6) continue;
 
-    const double error =
-      std::abs(wrap_angle_pi(std::atan2(radial.y(), radial.x()) - toward_shooter));
+    const double signed_error =
+      wrap_angle_pi(std::atan2(radial.y(), radial.x()) - toward_shooter);
+    // 中心线本身（角度误差为 0）属于左侧窗口；只过滤严格位于右侧的板。
+    if (signed_error > 1e-9) continue;
+    const double error = std::abs(signed_error);
     const double z_error = std::abs(armors[i].z() - aim_z);
 
     if (error < nearest_error) {
