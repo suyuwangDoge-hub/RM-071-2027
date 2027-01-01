@@ -4,7 +4,7 @@
 > 按预计命中时刻的装甲板位置延迟触发”。改造思路、公式、参数和验证方法见
 > [C2T75-2 精准中心击打说明](docs/C2T75-2-精准中心击打.md)。其余 T75 通信、标定、录制和监视功能沿用原工程。
 
-本说明适用于 `mt_auto_aim_debug`。从本工程根目录启动，默认读取 [configs/standard4_T75.yaml](configs/standard4_T75.yaml)。通信和无通信共用这一份配置。
+本说明主要适用于 `mt_auto_aim_debug`。从本工程根目录启动，默认读取 [configs/standard4_T75.yaml](configs/standard4_T75.yaml)。通信和无通信共用这一份配置。无调试 `standard` 的默认行为和测速参数见[无调试 standard 测速入口](#无调试-standard-测速入口)。
 
 本目录是 `debug-x86` 的 T75 实时调试分支（仓库路径
 `debug-x86/071_vision_27-x86-c2T75-2`）。仓库内置的默认配置在 2027-01-01 更新并同步到
@@ -159,6 +159,40 @@ tracking 中心 x/y 标准差从 4.42/2.08 cm 降到 **1.24/0.73 cm**；019 的�
 
    输出目录现在相对工程根：`logs/runs/<run_id>/`、`sessions/<session_id>/`、
    `auto_runs/`（需要相机瞄准的 Session 模式才写）。固定值模式不创建 Session。
+
+## 无调试 standard 测速入口
+
+`build/standard` 默认不显示窗口、不构造 Plotter、不创建 SessionRecorder、不做逐帧诊断；
+`CBoard` 内部的 100 ms UDP 遥测也默认关闭。正常不带参数运行时，完整控制链仍为
+相机 → IMU/反馈 → YOLO → Tracker → Aimer → Shooter → CAN 发送。
+
+`standard` 目前使用**同步单请求 YOLO**，不等同于 `mt_auto_aim_debug` 的双请求异步检测。
+它只用于无调试基准和兼容验证，不代表已经达到百帧的检测路径。安全测速参数：
+
+```bash
+# 不打开 CAN，只测相机+同步检测；退出时输出帧率和分阶段耗时
+timeout -s INT 20s ./build/standard configs/standard4_T75.yaml \
+  --benchmark=true --recognition-only=true
+
+# 接收 IMU/反馈，但不发送任何 CAN 命令
+timeout -s INT 15s ./build/standard configs/standard4_T75.yaml \
+  --benchmark=true --no-tx=true
+```
+
+`--record=true` 是唯一会恢复全量 Session 录制、CBoard 遥测和工作台 ZIP 导出的入口，默认关闭。
+`--benchmark` 只在内存中统计阶段耗时并在退出时打印一个 JSON，不写逐帧数据。
+
+2027-01-02 00:49 i 实测（无目标出现在画面中，装甲板观测数为 0，因此跟踪/瞄准阶段未实际工作量）：
+
+- `--recognition-only`：**51.99 fps**，1029 帧 / 19.79 s；同步检测平均 **18.93 ms**、
+  p95 26.26 ms、p99 37.66 ms；图像年龄平均 25.80 ms。
+- `--no-tx`：**23.24 fps**，344 帧 / 14.80 s；IMU 插值等待平均 **14.27 ms**，同步检测平均
+  **27.89 ms**，单帧总耗时平均 43.02 ms，图像年龄平均 48.93 ms。
+- 两轮均确认 `[YOLO] requested=NPU selected=NPU`，`record=false`，没有生成 Session。
+
+结论：旧 `standard` 即使关闭全部调试，仍受同步检测（约 19–28 ms）和直接主循环 IMU 插值等待
+限制；要达到百帧，下一步必须把 `mt_auto_aim_debug` 的双请求异步检测和独立命令线程迁入
+`standard`，而不是继续只删日志。本次没有改相机曝光、检测模型或瞄准/开火参数。
 
 ## 固定值发送（无目标 / 无相机）
 

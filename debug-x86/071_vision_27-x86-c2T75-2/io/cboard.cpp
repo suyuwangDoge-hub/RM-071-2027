@@ -20,7 +20,7 @@ int16_t read_be16(const uint8_t * bytes)
 }
 }
 
-CBoard::CBoard(const std::string & config_path)
+CBoard::CBoard(const std::string & config_path, bool telemetry_enabled)
 {
   auto yaml = tools::load(config_path);
   quaternion_canid_ = tools::read<int>(yaml, "quaternion_canid");
@@ -50,9 +50,11 @@ CBoard::CBoard(const std::string & config_path)
   } else {
     throw std::invalid_argument("Unknown can_backend: " + backend);
   }
-  tools::logger()->info("[CBoard] backend={}, CAN TX enabled={}; waiting for valid feedback",
-                        backend, tx_enabled_);
-  telemetry_thread_ = std::thread(&CBoard::telemetry_loop, this);
+  tools::logger()->info(
+    "[CBoard] backend={}, CAN TX enabled={}, internal telemetry={}; waiting for valid feedback",
+    backend, tx_enabled_, telemetry_enabled);
+  if (telemetry_enabled)
+    telemetry_thread_ = std::thread(&CBoard::telemetry_loop, this);
 }
 
 CBoard::~CBoard()

@@ -29,7 +29,7 @@ public:
   std::atomic<double> bullet_speed{0}, ft_angle{0};
   std::atomic<Mode> mode{Mode::idle};
   std::atomic<ShootMode> shoot_mode{ShootMode::left_shoot};
-  explicit CBoard(const std::string & config_path);
+  explicit CBoard(const std::string & config_path, bool telemetry_enabled = true);
   ~CBoard();
   Eigen::Quaterniond imu_at(std::chrono::steady_clock::time_point timestamp);
   void send(Command command) const;

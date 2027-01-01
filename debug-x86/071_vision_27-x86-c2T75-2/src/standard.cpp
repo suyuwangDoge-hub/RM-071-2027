@@ -1,8 +1,13 @@
 #include <fmt/core.h>
 
+#include <algorithm>
+#include <array>
 #include <chrono>
 #include <cstdlib>
+#include <memory>
+#include <numeric>
 #include <string>
+#include <vector>
 
 #include <nlohmann/json.hpp>
 #include <opencv2/opencv.hpp>
@@ -58,19 +63,37 @@ std::string shell_quote(const std::string & text)
   for (char c : text) result += c == '\'' ? "'\\''" : std::string(1, c);
   return result + "'";
 }
+
+enum TimingStage {
+  timing_imu, timing_detect, timing_track, timing_aim, timing_send, timing_loop,
+  timing_image_age, timing_stage_count};
+
+constexpr std::array<const char *, timing_stage_count> timing_stage_names = {
+  "imu", "detect", "track", "aim", "send", "loop", "image_age"};
+
+double percentile(const std::vector<double> & sorted, double ratio)
+{
+  if (sorted.empty()) return 0.0;
+  const auto index = static_cast<std::size_t>(
+    ratio * static_cast<double>(sorted.size() - 1));
+  return sorted[std::min(index, sorted.size() - 1)];
+}
 }  // namespace
 
 const std::string keys =
   "{help h usage ? |      | 输出命令行参数说明}"
-  "{@config-path   | configs/standard3.yaml | 位置参数，yaml配置文件路径 }";
+  "{@config-path   | configs/standard3.yaml | 位置参数，yaml配置文件路径 }"
+  "{record | false | 开启 Session 调试录制和导出；默认关闭 }"
+  "{benchmark | false | 退出时输出帧率和分阶段耗时统计 }"
+  "{no-tx | false | 不向下位机发送命令，仍接收 IMU 和反馈 }"
+  "{recognition-only | false | 不打开 CAN，只测检测、跟踪和瞄准计算 }";
 
-// 2027 干净版 standard：
-//   - 无显示窗口、无 PlotJuggler 遥测（去掉所有 debug）
-//   - 完整流程：相机 -> IMU/反馈接收 -> YOLO -> Tracker -> Aimer -> Shooter -> 向下位机发送命令
-//   - 全量记录：时间、上位机发送数据、调参中间量、下位机反馈、每一步耗时（复用 debug 线的
-//     tools::SessionRecorder，输出 records/<session>/）
-//   - 退出时自动调用 check_session.py + session_to_package.py，生成 auto_runs/AutoTuning_<id>.zip
-//     供 AutoAimWorkbench 导入
+// 2027 无调试标准版 standard：
+//   - 默认不显示、不构造 Plotter、不做 Session 录制、不启动 CBoard 内部 UDP 遥测
+//   - 完整控制流程：相机 -> IMU/反馈接收 -> YOLO -> Tracker -> Aimer -> Shooter -> CAN 发送
+//   - --benchmark：仅在内存中统计帧率及各阶段耗时，退出时打印；不写逐帧数据
+//   - --no-tx / --recognition-only：测速时的安全开关
+//   - --record：只有显式指定时才恢复完整 Session 录制和工作台 ZIP 导出
 int main(int argc, char * argv[])
 {
   cv::CommandLineParser cli(argc, argv, keys);
@@ -79,25 +102,37 @@ int main(int argc, char * argv[])
     cli.printMessage();
     return 0;
   }
+  const bool record = cli.get<bool>("record");
+  const bool benchmark = cli.get<bool>("benchmark");
+  const bool no_tx = cli.get<bool>("no-tx");
+  const bool recognition_only = cli.get<bool>("recognition-only");
 
   tools::Exiter exiter;
   auto yaml = YAML::LoadFile(config_path);
 
-  // ---- 全量会话录制（默认开启，配置见 standard3.yaml 的 session_recording 块）----
-  tools::SessionRecorder::Options recorder_options;
-  try {
-    recorder_options = tools::SessionRecorder::options_from_yaml(yaml);
-  } catch (const std::exception & error) {
-    tools::logger()->error("[recording] invalid session_recording config: {}", error.what());
-    recorder_options.enabled = false;
+  // 默认完全关闭调试录制。只有显式 --record 才构造 SessionRecorder。
+  std::unique_ptr<tools::SessionRecorder> recorder;
+  std::string session_id;
+  std::string session_dir;
+  if (record) {
+    tools::SessionRecorder::Options recorder_options;
+    try {
+      recorder_options = tools::SessionRecorder::options_from_yaml(yaml);
+      recorder_options.enabled = true;
+    } catch (const std::exception & error) {
+      tools::logger()->error("[recording] invalid session_recording config: {}", error.what());
+      recorder_options.enabled = false;
+    }
+    recorder = std::make_unique<tools::SessionRecorder>(config_path, yaml, recorder_options);
+    session_id = recorder->session_id();
+    session_dir = recorder->directory();
+    tools::logger()->info("Session recording: enabled={} session={} dir={}",
+                          recorder->recording_enabled(), session_id, session_dir);
   }
-  tools::SessionRecorder recorder(config_path, yaml, recorder_options);
-  const std::string session_id = recorder.session_id();
-  const std::string session_dir = recorder.directory();
-  tools::logger()->info("Session recording: enabled={} session={} dir={}",
-                        recorder.recording_enabled(), session_id, session_dir);
 
-  io::CBoard cboard(config_path);
+  std::unique_ptr<io::CBoard> cboard;
+  if (!recognition_only)
+    cboard = std::make_unique<io::CBoard>(config_path, record);
   io::Camera camera(config_path);
 
   // 干净流程：YOLO debug=false（不建检测窗口），不构造 Plotter。
@@ -109,11 +144,21 @@ int main(int argc, char * argv[])
 
   const auto run_start = steady_clock::now();
   std::uint64_t frame_id = 0;
+  std::array<std::vector<double>, timing_stage_count> timing_samples;
+  std::uint64_t frames_with_detections = 0;
+  std::uint64_t armor_observations = 0;
+  std::uint64_t frames_with_targets = 0;
+  std::uint64_t control_commands = 0;
+  std::uint64_t shoot_requests = 0;
 
   auto mode = io::Mode::idle;
   auto last_mode = io::Mode::idle;
 
-  recorder.event("run_start", {{"session_id", session_id}, {"config", config_path}});
+  tools::logger()->info(
+    "standard: record={} benchmark={} communication={} can_tx={}",
+    record, benchmark, !recognition_only, cboard && !no_tx);
+  if (recorder)
+    recorder->event("run_start", {{"session_id", session_id}, {"config", config_path}});
 
   while (!exiter.exit()) {
     const auto loop_start = steady_clock::now();
@@ -123,12 +168,18 @@ int main(int argc, char * argv[])
     camera.read(img, t);
     const auto camera_read_end = steady_clock::now();
 
-    Eigen::Quaterniond q = cboard.imu_at(t - 2ms);
-    mode = cboard.mode.load();
-    if (last_mode != mode) {
-      tools::logger()->info("Switch to {}", io::MODES[mode]);
-      last_mode = mode;
+    Eigen::Quaterniond q = Eigen::Quaterniond::Identity();
+    double bullet_speed = 0.0;
+    if (cboard) {
+      q = cboard->imu_at(t - 2ms);
+      mode = cboard->mode.load();
+      bullet_speed = cboard->bullet_speed.load();
+      if (last_mode != mode) {
+        tools::logger()->info("Switch to {}", io::MODES[mode]);
+        last_mode = mode;
+      }
     }
+    const auto imu_end = steady_clock::now();
 
     solver.set_R_gimbal2world(q);
     Eigen::Vector3d ypr = tools::eulers(solver.R_gimbal2world(), 2, 1, 0);
@@ -139,14 +190,33 @@ int main(int argc, char * argv[])
     auto targets = tracker.track(armors, t);
     const auto track_end = steady_clock::now();
 
-    auto command = aimer.aim(targets, t, cboard.bullet_speed);
+    auto command = aimer.aim(targets, t, bullet_speed);
     command.shoot = command.control && shooter.shoot(command, aimer, targets, ypr);
     const auto aim_end = steady_clock::now();
 
-    cboard.send(command);
+    if (cboard && !no_tx) cboard->send(command);
     const auto send_end = steady_clock::now();
 
-    if (recorder.recording_enabled()) {
+    if (benchmark) {
+      const auto add = [&](TimingStage stage, steady_clock::time_point begin,
+                           steady_clock::time_point end) {
+        timing_samples[stage].push_back(duration<double, std::milli>(end - begin).count());
+      };
+      add(timing_imu, camera_read_end, imu_end);
+      add(timing_detect, imu_end, detect_end);
+      add(timing_track, detect_end, track_end);
+      add(timing_aim, track_end, aim_end);
+      add(timing_send, aim_end, send_end);
+      add(timing_loop, loop_start, send_end);
+      add(timing_image_age, t, send_end);
+      frames_with_detections += !armors.empty();
+      armor_observations += armors.size();
+      frames_with_targets += !targets.empty();
+      control_commands += command.control;
+      shoot_requests += command.shoot;
+    }
+
+    if (recorder && recorder->recording_enabled()) {
       // ---- 逐帧全量数据（时间 / 中间量 / TX / RX / 各步耗时）----
       json detections = json::array();
       std::size_t detection_id = 0;
@@ -267,7 +337,7 @@ int main(int argc, char * argv[])
             {"yaw_rad", command.yaw},
             {"pitch_rad", command.pitch},
             {"horizon_distance_m", command.horizon_distance}}}}},
-        {"communication", cboard.status()},
+        {"communication", cboard ? cboard->status() : json(nullptr)},
         {"timings_ms",
          {{"camera_wait", duration<double, std::milli>(camera_read_end - loop_start).count()},
           {"detect", duration<double, std::milli>(detect_end - camera_read_end).count()},
@@ -290,27 +360,63 @@ int main(int argc, char * argv[])
       meta.process_ms = duration<double, std::milli>(send_end - loop_start).count();
       meta.source_kind = "camera";
 
-      recorder.record_frame(std::move(img), meta, std::move(logged));
+      recorder->record_frame(std::move(img), meta, std::move(logged));
     }
 
     ++frame_id;
   }
 
-  // ---- 收尾：完成录制并导出工作台压缩包 ----
-  json finish_result = recorder.finish("normal", {{"processed_frames", frame_id}});
-  tools::logger()->info("Session {} finished: {}", session_id, finish_result.dump());
+  const auto run_end = steady_clock::now();
+  int package_rc = 0;
+  if (recorder) {
+    // 只有显式 --record 才完成全量录制并导出工作台压缩包。
+    json finish_result = recorder->finish("normal", {{"processed_frames", frame_id}});
+    tools::logger()->info("Session {} finished: {}", session_id, finish_result.dump());
 
-  int package_rc = -1;
-  if (!session_dir.empty()) {
-    const std::string check_cmd = "python3 tools/check_session.py " + shell_quote(session_dir);
-    const int check_rc = std::system(check_cmd.c_str());
+    if (!session_dir.empty()) {
+      const std::string check_cmd = "python3 tools/check_session.py " + shell_quote(session_dir);
+      const int check_rc = std::system(check_cmd.c_str());
 
-    const std::string package_cmd = "python3 tools/session_to_package.py --session " +
-                                    shell_quote(session_dir) + " --cal " + shell_quote(config_path) +
-                                    " --out auto_runs";
-    package_rc = std::system(package_cmd.c_str());
-    tools::logger()->info("Workbench package export: check_rc={} package_rc={}", check_rc,
-                          package_rc);
+      const std::string package_cmd = "python3 tools/session_to_package.py --session " +
+                                      shell_quote(session_dir) + " --cal " + shell_quote(config_path) +
+                                      " --out auto_runs";
+      package_rc = std::system(package_cmd.c_str());
+      tools::logger()->info("[recording] workbench package export: check_rc={} package_rc={}",
+                            check_rc, package_rc);
+    }
+  }
+
+  if (benchmark) {
+    const auto duration_s = duration<double>(run_end - run_start).count();
+    json stages = json::object();
+    for (std::size_t i = 0; i < timing_samples.size(); ++i) {
+      auto values = timing_samples[i];
+      std::sort(values.begin(), values.end());
+      const auto mean = values.empty() ? 0.0 :
+        std::accumulate(values.begin(), values.end(), 0.0) / static_cast<double>(values.size());
+      stages[timing_stage_names[i]] = {
+        {"mean_ms", mean},
+        {"p50_ms", percentile(values, 0.50)},
+        {"p95_ms", percentile(values, 0.95)},
+        {"p99_ms", percentile(values, 0.99)},
+      };
+    }
+    json summary = {
+      {"processed_frames", frame_id},
+      {"duration_s", duration_s},
+      {"processing_fps", duration_s > 0.0 ? static_cast<double>(frame_id) / duration_s : 0.0},
+      {"recording", record},
+      {"communication", !recognition_only},
+      {"can_tx", cboard && !no_tx},
+      {"inference_path", "synchronous_yolo"},
+      {"frames_with_detections", frames_with_detections},
+      {"armor_observations", armor_observations},
+      {"frames_with_targets", frames_with_targets},
+      {"control_commands", control_commands},
+      {"shoot_requests", shoot_requests},
+      {"timings_ms", stages},
+    };
+    fmt::print("{}\n", summary.dump(2));
   }
 
   return package_rc == 0 ? 0 : 1;
