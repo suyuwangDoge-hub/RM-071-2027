@@ -39,21 +39,21 @@ void test_aimer_center_mode(const std::string & config_path)
       std::abs(aimer.debug_aim_point.xyza.y()) < 1e-6,
     "center aim must stay on the chassis center, not an armor offset");
 
-  // 目标约 0.5 转/秒；当前门槛 2.30 rad/s ≈ 0.366 转/秒。
+  // 目标约 0.5 转/秒；当前门槛 2.8274 rad/s ≈ 0.45 转/秒。
   auto_aim::Target half_rps(4.0, kPi, 0.2, 0.0);
   std::list<auto_aim::Target> half_rps_targets{half_rps};
   aimer.aim(half_rps_targets, timestamp, 23.0, false);
   require(aimer.debug.center_aim, "0.5 rev/s target should enter center aim");
 
-  auto_aim::Target threshold_rps(4.0, 0.39 * 2 * kPi, 0.2, 0.0);
+  auto_aim::Target threshold_rps(4.0, 0.45 * 2 * kPi, 0.2, 0.0);
   std::list<auto_aim::Target> threshold_rps_targets{threshold_rps};
   aimer.aim(threshold_rps_targets, timestamp, 23.0, false);
-  require(aimer.debug.center_aim, "0.39 rev/s target should enter center aim at the threshold");
+  require(aimer.debug.center_aim, "0.45 rev/s target should enter center aim at the threshold");
 
-  auto_aim::Target below_threshold_rps(4.0, 0.36 * 2 * kPi, 0.2, 0.0);
+  auto_aim::Target below_threshold_rps(4.0, 0.44 * 2 * kPi, 0.2, 0.0);
   std::list<auto_aim::Target> below_threshold_targets{below_threshold_rps};
   auto below_threshold_command = aimer.aim(below_threshold_targets, timestamp, 23.0, false);
-  require(!aimer.debug.center_aim, "0.36 rev/s target is below the center-aim threshold");
+  require(!aimer.debug.center_aim, "0.44 rev/s target is below the center-aim threshold");
   require(
     !below_threshold_command.control && !below_threshold_command.shoot,
     "below-threshold target must hold instead of falling back to armor aim");
@@ -88,7 +88,7 @@ struct ShooterSimulation
 
   bool step(
     auto_aim::Shooter & shooter, std::chrono::steady_clock::time_point now,
-    bool center_aim = true)
+    bool center_aim = true, bool fresh_observation = true)
   {
     simulated.predict(now);
 
@@ -102,7 +102,7 @@ struct ShooterSimulation
     aimer.debug_aim_point.xyza = Eigen::Vector4d{4.0, 0.0, 0.0, 0.0};
 
     std::list<auto_aim::Target> targets{simulated};
-    const bool fired = shooter.shoot(command, aimer, targets, gimbal);
+    const bool fired = shooter.shoot(command, aimer, targets, gimbal, fresh_observation);
     command.shoot = fired;
     return fired;
   }
@@ -352,6 +352,40 @@ void test_shooter_gimbal_gate_uses_yaw_only(const std::string & config_path)
   std::filesystem::remove(test_config, ignored);
 }
 
+void test_shooter_stale_observation_blocks_fire(const std::string & config_path)
+{
+  const auto test_config = make_test_config(config_path, true, 0.0);
+  ShooterSimulation simulation(test_config);
+  auto_aim::Shooter shooter(test_config);
+
+  const auto start = std::chrono::steady_clock::now();
+  auto next = start;
+  int ready_cycles = 0;
+  while (next < start + std::chrono::milliseconds(900)) {
+    const auto now = std::chrono::steady_clock::now();
+    require(
+      !simulation.step(shooter, now, true, false),
+      "stale prediction_only observation must not trigger a shot");
+    if (shooter.debug().ready) ++ready_cycles;
+    next += std::chrono::milliseconds(2);
+    std::this_thread::sleep_until(next);
+  }
+  require(ready_cycles > 0, "stale observation should still compute aim/fire readiness");
+
+  bool fired_fresh = false;
+  next = std::chrono::steady_clock::now();
+  while (next < start + std::chrono::milliseconds(1800) && !fired_fresh) {
+    const auto now = std::chrono::steady_clock::now();
+    fired_fresh = simulation.step(shooter, now, true, true);
+    next += std::chrono::milliseconds(2);
+    std::this_thread::sleep_until(next);
+  }
+  require(fired_fresh, "a fresh observation must allow the precision trigger again");
+
+  std::error_code ignored;
+  std::filesystem::remove(test_config, ignored);
+}
+
 }  // namespace
 
 int main(int argc, char ** argv)
@@ -367,6 +401,7 @@ int main(int argc, char ** argv)
     test_shooter_one_trigger_per_plate(argv[1]);
     test_shooter_min_fire_interval(argv[1]);
     test_shooter_gimbal_gate_uses_yaw_only(argv[1]);
+    test_shooter_stale_observation_blocks_fire(argv[1]);
   } catch (const std::exception & error) {
     std::cerr << "precise_aim_test failed: " << error.what() << '\n';
     return 1;

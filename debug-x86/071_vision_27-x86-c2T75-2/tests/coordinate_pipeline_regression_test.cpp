@@ -89,6 +89,36 @@ int main(int argc, char * argv[])
         std::abs(fixed_covariance[9]) < 1e-12 && std::abs(fixed_covariance[10]) < 1e-12,
       "numbered-robot fixed geometry must force r=0.2, l=h=0 and their P0=0");
 
+    // 2027-01-02: tracking tolerates two consecutive missed detections with
+    // prediction-only output; the third miss enters temp_lost.
+    std::list<auto_aim::Armor> missed_detections;
+    for (int miss = 1; miss <= 2; ++miss) {
+      targets = tracker.track(
+        missed_detections, first_timestamp + std::chrono::milliseconds(90 + miss * 10));
+      require(
+        tracker.state() == "tracking",
+        "first two consecutive missed detections must keep tracking");
+      require(!targets.empty(), "tracking hold must still output a predicted target");
+      require(
+        std::string(tracker.observation_source()) == "prediction_only",
+        "tracking hold must be marked prediction_only");
+    }
+    targets = tracker.track(
+      missed_detections, first_timestamp + std::chrono::milliseconds(120));
+    require(
+      tracker.state() == "temp_lost",
+      "the third consecutive missed detection must enter temp_lost");
+
+    std::list<auto_aim::Armor> recovered_detections;
+    recovered_detections.emplace_back(
+      enemy_color_id, 2, 0.99F, cv::Rect(0, 0, 1, 1), image_corners);
+    targets = tracker.track(
+      recovered_detections, first_timestamp + std::chrono::milliseconds(130));
+    require(tracker.state() == "tracking", "fresh detection must recover tracking");
+    require(
+      std::string(tracker.observation_source()) == "current_observation",
+      "recovered tracking must be marked current_observation");
+
     auto_aim::Aimer aimer(config_path);
     const auto command = aimer.aim(
       targets, first_timestamp + std::chrono::milliseconds(100), 15.0);

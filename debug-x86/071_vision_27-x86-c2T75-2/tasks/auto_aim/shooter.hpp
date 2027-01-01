@@ -49,7 +49,8 @@ public:
 
   bool shoot(
     const io::Command & command, const auto_aim::Aimer & aimer,
-    const std::list<auto_aim::Target> & targets, const Eigen::Vector3d & gimbal_pos);
+    const std::list<auto_aim::Target> & targets, const Eigen::Vector3d & gimbal_pos,
+    bool observation_fresh = true);
 
   const PreciseFireDebug & debug() const { return precise_debug_; }
 

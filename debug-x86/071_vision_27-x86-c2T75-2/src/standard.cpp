@@ -191,7 +191,10 @@ int main(int argc, char * argv[])
     const auto track_end = steady_clock::now();
 
     auto command = aimer.aim(targets, t, bullet_speed);
-    command.shoot = command.control && shooter.shoot(command, aimer, targets, ypr);
+    const bool fresh_observation =
+      std::string(tracker.observation_source()) == "current_observation";
+    command.shoot =
+      command.control && shooter.shoot(command, aimer, targets, ypr, fresh_observation);
     const auto aim_end = steady_clock::now();
 
     if (cboard && !no_tx) cboard->send(command);

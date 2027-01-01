@@ -58,3 +58,5 @@ bash run_phase1.sh
 2027-01-02 02:55：按用户“改回去，快点”要求，立刻把精准开火选板恢复为只取枪线左侧（有符号角误差 `<=0`，中心线为左边界）；右侧板重新被排除。测试通过并在 i 上重启 T75（旧 PID 27387 → 新 PID 46357）。此次只回退左右方向，yaw-only 云台门限、pitch 仅记录不阻断、0.62 s 间隔及其他门限不变。详见 [版本说明](debug-x86/071_vision_27-x86-c2T75-2/版本说明.md)。
 
 2027-01-02 04:23：按用户“15改25”要求，把 `standard4_T75.yaml` 的普通目标 `max_temp_lost_count` 从 15 改为 25，前哨站 `outpost_max_temp_lost_count` 保持 75。前 25 个连续漏检帧保持 `temp_lost`，第 26 个连续漏检帧转 `lost`；首次漏检仍立即进入 `temp_lost`。i 重启 T75（旧 PID 56938 → 新 PID 67016），最新 run 已加载 25，NPU 正常，无录制占用。详见 [版本说明](debug-x86/071_vision_27-x86-c2T75-2/版本说明.md)。
+
+2027-01-02 04:37：按用户要求，`Tracker` 允许连续漏 2 帧：前两帧用预测状态保持 `tracking`（`prediction_only`），第三帧才进入 `temp_lost`；主循环和 Shooter 增加 `allow_fire`/新鲜观测门，预测续航帧可继续云台瞄准但不新触发开火。新增状态机与 Shooter 回归测试全部通过。随后按用户要求停止曝光扫描，直接设置 `exposure_ms: 12.0`（相机回读 12000 µs），并把 `precise_fire.min_angular_speed` 按 0.45 转/秒设为 2.8274 rad/s；`max_temp_lost_count: 25` 保持。T75 重启为 PID 97363，最新 run 确认配置，NPU 正常。详见 [版本说明](debug-x86/071_vision_27-x86-c2T75-2/版本说明.md)。

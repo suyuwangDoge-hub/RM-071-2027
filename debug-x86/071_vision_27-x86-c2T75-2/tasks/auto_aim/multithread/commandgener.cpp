@@ -32,10 +32,10 @@ std::optional<CommandGener::DebugSnapshot> CommandGener::latest_debug() const
 
 void CommandGener::push(
   const std::list<auto_aim::Target> & targets, const std::chrono::steady_clock::time_point & t,
-  double bullet_speed, const Eigen::Vector3d & gimbal_pos)
+  double bullet_speed, const Eigen::Vector3d & gimbal_pos, bool allow_fire)
 {
   std::lock_guard<std::mutex> lock(mtx_);
-  latest_ = {targets, t, bullet_speed, gimbal_pos};
+  latest_ = {targets, t, bullet_speed, gimbal_pos, allow_fire};
   cv_.notify_one();
 }
 
@@ -54,7 +54,8 @@ void CommandGener::generate_command()
     }
     if (input) {
       auto command = aimer_.aim(input->targets_, input->t, input->bullet_speed);
-      command.shoot = shooter_.shoot(command, aimer_, input->targets_, input->gimbal_pos);
+      command.shoot = shooter_.shoot(
+        command, aimer_, input->targets_, input->gimbal_pos, input->allow_fire);
       command.horizon_distance = input->targets_.empty()
                                    ? 0
                                    : std::sqrt(

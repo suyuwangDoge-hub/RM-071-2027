@@ -102,7 +102,7 @@ auto_fire: true # 按 2026-12-30 要求开启；发射前确认现场枪口方�
 # 开火判定用的是“预计命中时刻”的装甲板位置，不再等装甲板当前转到枪线才发弹。
 precise_fire:
   enabled: true
-  min_angular_speed: 2.30       # rad/s；2027-01-01 从2.35下调，约0.366转/秒
+  min_angular_speed: 2.8274     # rad/s；2027-01-02 按0.45转/秒设置（2π×0.45）
   alignment_tolerance_deg: 6.0  # 预计命中时刻，前装甲板偏离中心枪线的角度阈值
   gimbal_tolerance_deg: 2.2     # 云台反馈 yaw 相对上一周期命令的误差上限；pitch 误差只记录、不参与开火门限
   command_tolerance_deg: 1.0    # 相邻 2 ms 命令的 yaw/pitch 跳变上限
@@ -112,7 +112,7 @@ precise_fire:
   fire_pulse_ms: 5.0            # 一个装甲板只放行一次的脉冲宽度；2027-01-01 从18ms改为5ms
 
 camera_name: "hikrobot"
-exposure_ms: 12.5
+exposure_ms: 12.0
 gain: 16.908899307250977
 vid_pid: "2bdf:0001"
 

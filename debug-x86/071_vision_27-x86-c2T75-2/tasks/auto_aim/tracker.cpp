@@ -15,6 +15,7 @@ Tracker::Tracker(const std::string & config_path, Solver & solver, bool dt_gap_r
 : solver_{solver},
   detect_count_(0),
   detect_miss_count_(0),
+  tracking_miss_count_(0),
   temp_lost_count_(0),
   state_{"lost"},
   pre_state_{"lost"},
@@ -249,7 +250,10 @@ void Tracker::state_machine(bool found)
     if (found) {
       detect_count_++;
       detect_miss_count_ = 0;
-      if (detect_count_ >= min_detect_count_) state_ = "tracking";
+      if (detect_count_ >= min_detect_count_) {
+        state_ = "tracking";
+        tracking_miss_count_ = 0;
+      }
     } else {
       detect_count_ = 0;
       detect_miss_count_++;
@@ -259,8 +263,15 @@ void Tracker::state_machine(bool found)
   }
 
   else if (state_ == "tracking") {
-    if (found) return;
-
+    if (found) {
+      tracking_miss_count_ = 0;
+      return;
+    }
+    // 2027-01-02：允许连续漏 2 帧，仍用预测状态保持 tracking；
+    // 第 3 个连续漏检帧才进入 temp_lost。
+    tracking_miss_count_++;
+    if (tracking_miss_count_ <= 2) return;
+    tracking_miss_count_ = 0;
     temp_lost_count_ = 1;
     state_ = "temp_lost";
   }
@@ -278,6 +289,7 @@ void Tracker::state_machine(bool found)
   else if (state_ == "temp_lost") {
     if (found) {
       state_ = "tracking";
+      tracking_miss_count_ = 0;
     } else {
       temp_lost_count_++;
       if (target_.name == ArmorName::outpost)
