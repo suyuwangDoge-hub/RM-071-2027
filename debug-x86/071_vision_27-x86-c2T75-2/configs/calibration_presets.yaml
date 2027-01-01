@@ -82,8 +82,8 @@ parameter4:
   reprojection_note: 未提供
   yaw_offset: 0.3
   pitch_offset: 0.48
-  # 2027-01-02 AutoTuning_20270102_071302 首选 capture_32：6250us / 16.9089dB / min_conf 0.65
-  exposure_ms: 6.25
+  # 2027-01-02 按用户要求调整为 6.5 ms（6500 us）；增益 16.9089 dB / min_conf 0.65
+  exposure_ms: 6.5
   gain: 16.908899307250977
   min_confidence: 0.65
   score_threshold: 0.2
