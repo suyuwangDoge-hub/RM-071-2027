@@ -104,7 +104,7 @@ precise_fire:
   enabled: true
   min_angular_speed: 2.30       # rad/s；2027-01-01 从2.35下调，约0.366转/秒
   alignment_tolerance_deg: 6.0  # 预计命中时刻，前装甲板偏离中心枪线的角度阈值
-  gimbal_tolerance_deg: 2.2     # 图像时刻云台反馈相对上一周期命令的误差上限；017包1/3板俯仰差约2.13-2.18°
+  gimbal_tolerance_deg: 2.2     # 云台反馈 yaw 相对上一周期命令的误差上限；pitch 误差只记录、不参与开火门限
   command_tolerance_deg: 1.0    # 相邻 2 ms 命令的 yaw/pitch 跳变上限
   vertical_tolerance_m: 0.06    # 中心瞄准高度与预计命中装甲板高度之差
   settle_time_s: 0.15           # 切到中心瞄准后先稳定这么久，才允许第一次触发

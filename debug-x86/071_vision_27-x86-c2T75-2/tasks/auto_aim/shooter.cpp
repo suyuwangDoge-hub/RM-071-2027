@@ -178,10 +178,11 @@ bool Shooter::shoot_precise(
   debug.command_stable = has_last_command_ &&
                          std::abs(debug.command_yaw_delta_rad) <= precise_command_tolerance_ &&
                          std::abs(debug.command_pitch_delta_rad) <= precise_command_tolerance_;
+  // 按 2027-01-02 要求，精准开火的云台反馈只判断 yaw。
+  // pitch 误差仍写入诊断，但不再作为 gimbal_ready 的门限。
   debug.gimbal_ready =
     has_last_command_ &&
-    std::abs(debug.gimbal_yaw_error_rad) <= precise_gimbal_tolerance_ &&
-    std::abs(debug.gimbal_pitch_error_rad) <= precise_gimbal_tolerance_;
+    std::abs(debug.gimbal_yaw_error_rad) <= precise_gimbal_tolerance_;
   debug.ready = debug.settled && debug.command_stable && debug.gimbal_ready;
   if (!debug.ready || !allow_fire) return false;
   if (

@@ -300,6 +300,58 @@ void test_shooter_min_fire_interval(const std::string & config_path)
   require(blocked_cycles > 0, "minimum fire interval should block an early alignment");
 }
 
+void test_shooter_gimbal_gate_uses_yaw_only(const std::string & config_path)
+{
+  const auto test_config = make_test_config(config_path, true, 0.0);
+  constexpr double tolerance_rad = 2.2 / 57.3;
+
+  // pitch 明显超限、yaw 正常：只判断 yaw 后应能够触发。
+  {
+    ShooterSimulation simulation(test_config);
+    simulation.gimbal[1] = 0.20;
+    auto_aim::Shooter shooter(test_config);
+    const auto start = std::chrono::steady_clock::now();
+    auto next = start;
+    int shots = 0;
+    bool previous_fired = false;
+    while (next < start + std::chrono::milliseconds(900)) {
+      const auto now = std::chrono::steady_clock::now();
+      const bool fired = simulation.step(shooter, now);
+      // 触发后的 5 ms 脉冲保持帧会走 already_fired 快速返回，门限只在脉冲首帧检查。
+      if (fired && !previous_fired) {
+        ++shots;
+        require(shooter.debug().gimbal_ready, "yaw-valid cycle should report gimbal_ready");
+        require(
+          std::abs(shooter.debug().gimbal_pitch_error_rad) > tolerance_rad,
+          "pitch error must still be recorded even though it no longer blocks firing");
+      }
+      previous_fired = fired;
+      next += std::chrono::milliseconds(2);
+      std::this_thread::sleep_until(next);
+    }
+    require(shots > 0, "pitch error alone must not block a precision fire trigger");
+  }
+
+  // yaw 超限、pitch 正常：必须继续阻断，确认只放开 pitch 而不是取消整个云台门限。
+  {
+    ShooterSimulation simulation(test_config);
+    simulation.gimbal[0] = 0.20;
+    auto_aim::Shooter shooter(test_config);
+    const auto start = std::chrono::steady_clock::now();
+    auto next = start;
+    while (next < start + std::chrono::milliseconds(900)) {
+      const auto now = std::chrono::steady_clock::now();
+      require(!simulation.step(shooter, now), "yaw error must still block precision fire");
+      require(!shooter.debug().gimbal_ready, "yaw error must keep gimbal_ready false");
+      next += std::chrono::milliseconds(2);
+      std::this_thread::sleep_until(next);
+    }
+  }
+
+  std::error_code ignored;
+  std::filesystem::remove(test_config, ignored);
+}
+
 }  // namespace
 
 int main(int argc, char ** argv)
@@ -314,6 +366,7 @@ int main(int argc, char ** argv)
     test_shooter_no_armor_fallback(argv[1]);
     test_shooter_one_trigger_per_plate(argv[1]);
     test_shooter_min_fire_interval(argv[1]);
+    test_shooter_gimbal_gate_uses_yaw_only(argv[1]);
   } catch (const std::exception & error) {
     std::cerr << "precise_aim_test failed: " << error.what() << '\n';
     return 1;
