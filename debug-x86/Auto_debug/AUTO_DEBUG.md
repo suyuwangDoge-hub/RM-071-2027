@@ -112,8 +112,10 @@ pnp_max_error_px: 5.0
 - 图像：平均亮度、过曝比例、Laplacian、Tenengrad。
 - 检测：平均/中位置信度、空检率、推理均值/p95。
 - 无 GT 时 `precision/recall/f1/corner_error` 为空，`gt_available=false`；
-  `objective_score = detection_rate × (0.5 + 0.5 × mean_confidence)`，
-  优先保证“能检测到装甲”，仅作启发式排序，不是精度。
+  `objective_score = 0.6 × multi_plate_rate + 0.4 × multi_plate_streak5_rate`，
+  其中 `multi_plate_rate` 是至少 2 块装甲板的帧占比，`multi_plate_streak5_rate`
+  是处于 ≥5 帧连续多板段内的帧占比；该分数奖励多板覆盖与连续性，
+  仅作启发式排序，不是精度。
 - `max_captures/max_experiments` 设为 0 时跑完整配置网格；设为正数才按预算抽样，
   被跳过的值写入 `parameter_space.json`，不会静默丢弃。
 - 如果所有实验的 `detection_positive=false`，`best_parameters.json` 不给出最佳候选，
