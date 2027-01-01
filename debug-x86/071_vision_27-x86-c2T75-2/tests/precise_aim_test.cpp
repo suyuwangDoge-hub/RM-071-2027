@@ -259,7 +259,7 @@ void test_shooter_no_armor_fallback(const std::string & config_path)
 
 void test_shooter_min_fire_interval(const std::string & config_path)
 {
-  constexpr double kMinIntervalS = 0.60;
+  constexpr double kMinIntervalS = 0.62;
   const auto interval_config = make_test_config(config_path, true, kMinIntervalS);
   ShooterSimulation simulation(interval_config);
   auto_aim::Shooter shooter(interval_config);
