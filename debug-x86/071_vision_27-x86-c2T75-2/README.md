@@ -27,7 +27,7 @@ i 的活动目录、重启 T75：`communication_enabled: true`、`fixed_command.
 | 配置项 | 默认值 | 作用 |
 |---|---|---|
 | `infer_request_count` | `2` | 最多两个 OpenVINO 请求同时在途，保留一个可替换的待处理帧。 |
-| `min_confidence` | `0.75` | YOLOv5 最终置信度过滤使用严格大于。 |
+| `min_confidence` | `0.65` | YOLOv5 最终置信度过滤使用严格大于。2027-01-02 按用户要求从 0.75 调低到 0.65，用于提高检测连续性；需要同步验证误检和 NIS 失败率。 |
 | `score_threshold` | `0.2` | YOLOv5 NMS 前目标置信度下限；省略时沿用代码默认值 0.7。 |
 | `nms_threshold` | `0.3` | YOLOv5 NMS IoU 阈值；省略时沿用代码默认值 0.3。 |
 | `communication_enabled` | `true` | 本仓库复现默认打开 CAN、接收下位机数据并允许发送。设为 `false` 时只关闭下位机通信；上位机数据仍实时计算和显示，反馈一栏显示“没有下位机”。 |
@@ -257,7 +257,7 @@ EKF 的 P0 前八项为 `[0.01, 0.01, 0.01, 0.01, 0.01, 0.01, 0.05, 4.0]`，过�
 **哨兵** 是 Yaw `0.3` / Pitch `0.48`，
 **果冻步兵** 是 Yaw `0.44` / Pitch `0.48`。
 **哨兵1** 的调参值为曝光 `12.5 ms`，**哨兵** 为曝光 `10.8 ms`（2027-01-02 按要求下调）；
-两者增益均为 `16.9089 dB`、`min_confidence=0.75`（保持原值）、
+两者增益均为 `16.9089 dB`；`min_confidence` 为哨兵1 `0.75`、哨兵 `0.65`、
 `score_threshold=0.20`、`nms_threshold=0.30`、`use_traditional=false`、`use_roi=false`。
 启动后按钮选中项按当前 YAML 的五项标定数组、两项补偿角、上述调参字段和三项 EKF 配置自动匹配，
 四个预设之外的手改值四个按钮都不选中。`detecting` 连续漏 2 帧才 `lost` 是 tracker 的全局逻辑，

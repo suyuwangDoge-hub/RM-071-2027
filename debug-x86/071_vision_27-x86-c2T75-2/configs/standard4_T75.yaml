@@ -43,7 +43,7 @@ yolov5_model_path: assets/yolov5.xml
 # 两种瞄准模式共用 YOLOv5。关闭回退可强制验证 NPU。
 device: NPU
 npu_cpu_fallback: true
-min_confidence: 0.75
+min_confidence: 0.65
 # 2026-12-28 i 机 AutoTuning_20261228_024740 最优值：score=0.2 / nms=0.3（yolov5）
 score_threshold: 0.2
 nms_threshold: 0.3

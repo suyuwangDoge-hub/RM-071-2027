@@ -384,8 +384,12 @@ class ViewerTests(unittest.TestCase):
                               0, 0, 0])
             self.assertEqual(changed4["ekf_linear_accel_var"], 0.25)
             self.assertEqual(changed4["ekf_angular_accel_var"], 4.0)
-            for key in CALIBRATION_KEYS + ("pitch_offset",) + TUNING_KEYS:
+            # 哨兵1 与哨兵共用标定/补偿角，但调参字段已按实机需求分别调整
+            # （当前哨兵曝光 10.8 ms、min_confidence 0.65；哨兵1 为 12.5/0.75）。
+            for key in CALIBRATION_KEYS + ("pitch_offset",):
                 self.assertEqual(changed4[key], original[key], key)
+            self.assertEqual(changed4["exposure_ms"], 10.8)
+            self.assertEqual(changed4["min_confidence"], 0.65)
             self.assertEqual(matching_calibration_id(changed4, w.calibration_presets),
                              "parameter4")
 
