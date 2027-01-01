@@ -108,7 +108,8 @@ precise_fire:
   command_tolerance_deg: 1.0    # 相邻 2 ms 命令的 yaw/pitch 跳变上限
   vertical_tolerance_m: 0.06    # 中心瞄准高度与预计命中装甲板高度之差
   settle_time_s: 0.15           # 切到中心瞄准后先稳定这么久，才允许第一次触发
-  fire_pulse_ms: 5.0            # 一个装甲板只放行一次的脉冲宽度；2027-01-01 从18ms改为5ms，未加开火间隔
+  min_fire_interval_s: 0.60     # 两次精准触发的最小间隔；当前0.4转/秒相邻板约0.625s
+  fire_pulse_ms: 5.0            # 一个装甲板只放行一次的脉冲宽度；2027-01-01 从18ms改为5ms
 
 camera_name: "hikrobot"
 exposure_ms: 12.5

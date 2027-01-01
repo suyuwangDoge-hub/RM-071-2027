@@ -43,8 +43,10 @@
 - 2027-01-01 取消精准模式回退：`Aimer` 不满足中心条件时返回 `control=false`，`Shooter`
   精准模式下禁止旧装甲分支开火，主循环在 `tracker.state() != "tracking"` 时传空目标保持姿态；
   显式关闭 `precise_fire.enabled` 才恢复旧逻辑。`min_angular_speed` 2.45→2.35→2.30，
-  `fire_pulse_ms` 18→5 ms，未新增开火最小间隔；新增 `restart_t75.sh`，自动设置桌面
-  `DISPLAY` 并在无显示时改用 `--headless=true`，避免 YOLOv5 调试 `cv::imshow` 丢帧。
+  `fire_pulse_ms` 18→5 ms；随后按当前约 0.4 转/秒的每板节拍新增
+  `min_fire_interval_s: 0.60`（跨目标切换/跟踪复位保留），并在 Session 记录拦截次数相关
+  字段。新增 `restart_t75.sh`，自动设置桌面 `DISPLAY` 并在无显示时改用 `--headless=true`，
+  避免 YOLOv5 调试 `cv::imshow` 丢帧。
 
 ## 2026-12-27 本版新增 / 修改
 

@@ -1195,6 +1195,9 @@ json run_following(const std::string & config_path, tools::Exiter & exiter,
       data["debug"]["precise_gimbal_ready"] = snapshot->fire.gimbal_ready;
       data["debug"]["precise_ready"] = snapshot->fire.ready;
       data["debug"]["precise_fired_this_cycle"] = snapshot->fire.fired;
+      data["debug"]["precise_interval_blocked"] = snapshot->fire.interval_blocked;
+      data["debug"]["precise_min_fire_interval_s"] = snapshot->fire.min_fire_interval_s;
+      data["debug"]["precise_since_last_fire_s"] = snapshot->fire.since_last_fire_s;
       data["debug"]["precise_alignment_error_deg"] = snapshot->fire.alignment_error_rad * 57.3;
       data["debug"]["precise_alignment_tolerance_deg"] =
         snapshot->fire.alignment_tolerance_rad * 57.3;

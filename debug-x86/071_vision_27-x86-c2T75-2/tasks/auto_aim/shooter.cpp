@@ -28,6 +28,8 @@ Shooter::Shooter(const std::string & config_path) : last_command_{false, false, 
     precise_vertical_tolerance_ = precise_fire["vertical_tolerance_m"].as<double>(0.06);
     precise_fire_pulse_s_ = precise_fire["fire_pulse_ms"].as<double>(4.0) / 1000.0;
     precise_settle_time_s_ = precise_fire["settle_time_s"].as<double>(0.15);
+    precise_min_fire_interval_s_ =
+      precise_fire["min_fire_interval_s"].as<double>(0.0);
   }
   if (
     !std::isfinite(precise_alignment_tolerance_) || precise_alignment_tolerance_ <= 0 ||
@@ -37,8 +39,10 @@ Shooter::Shooter(const std::string & config_path) : last_command_{false, false, 
     precise_vertical_tolerance_ <= 0 || !std::isfinite(precise_fire_pulse_s_) ||
     precise_fire_pulse_s_ < 0 || precise_fire_pulse_s_ > 0.1 ||
     !std::isfinite(precise_settle_time_s_) || precise_settle_time_s_ < 0 ||
-    precise_settle_time_s_ > 2.0)
-    throw std::invalid_argument("Shooter precise_fire tolerances or pulse are invalid");
+    precise_settle_time_s_ > 2.0 || !std::isfinite(precise_min_fire_interval_s_) ||
+    precise_min_fire_interval_s_ < 0 || precise_min_fire_interval_s_ > 5.0)
+    throw std::invalid_argument(
+      "Shooter precise_fire tolerances, pulse, or minimum fire interval are invalid");
 }
 
 bool Shooter::shoot(
@@ -105,6 +109,9 @@ bool Shooter::shoot_precise(
 {
   auto & debug = precise_debug_;
   const auto & target = targets.front();
+  debug.min_fire_interval_s = precise_min_fire_interval_s_;
+  if (precise_has_fire_time_)
+    debug.since_last_fire_s = tools::delta_time(now, precise_last_fire_time_);
 
   if (!precise_has_target_ || target.name != precise_target_name_) {
     reset_precise_fire();
@@ -177,9 +184,17 @@ bool Shooter::shoot_precise(
     std::abs(debug.gimbal_pitch_error_rad) <= precise_gimbal_tolerance_;
   debug.ready = debug.settled && debug.command_stable && debug.gimbal_ready;
   if (!debug.ready || !allow_fire) return false;
+  if (
+    precise_min_fire_interval_s_ > 0 && precise_has_fire_time_ &&
+    debug.since_last_fire_s < precise_min_fire_interval_s_) {
+    debug.interval_blocked = true;
+    return false;
+  }
 
   precise_has_fired_ = true;
   precise_last_fired_armor_id_ = alignment.aligned_armor;
+  precise_last_fire_time_ = now;
+  precise_has_fire_time_ = true;
   precise_fire_until_ =
     now + std::chrono::duration_cast<std::chrono::steady_clock::duration>(
             std::chrono::duration<double>(precise_fire_pulse_s_));
@@ -197,6 +212,7 @@ void Shooter::reset_precise_fire()
   precise_last_fired_armor_id_ = -1;
   precise_fire_until_ = {};
   precise_center_since_ = {};
+  // 最小开火间隔跨目标切换和短暂丢跟踪保留，不能通过复位绕过。
 }
 
 }  // namespace auto_aim

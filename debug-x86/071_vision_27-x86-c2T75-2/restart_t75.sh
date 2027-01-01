@@ -164,11 +164,11 @@ echo "T75 已启动: ${NEW_PIDS[*]}"
 echo "日志: $LOG"
 echo "配置: $CFG"
 echo "启动参数: ${LAUNCH_ARGS[*]:-<无>}"
-grep -nE 'fixed_command:|^  enabled:|min_angular_speed:|gimbal_tolerance_deg:|fire_pulse_ms:|ekf_p0_diag:' "$CFG" | head -14 || true
+grep -nE 'fixed_command:|^  enabled:|min_angular_speed:|min_fire_interval_s:|gimbal_tolerance_deg:|fire_pulse_ms:|ekf_p0_diag:' "$CFG" | head -16 || true
 latest="$(ls -dt "$ROOT"/logs/runs/* 2>/dev/null | head -1 || true)"
 if [[ -n "$latest" && -f "$latest/config.yaml" ]]; then
   echo "最新 run: $latest"
-  grep -nE '^fixed_command:|^  enabled:|min_angular_speed:|gimbal_tolerance_deg:|fire_pulse_ms:|ekf_p0_diag:' "$latest/config.yaml" | head -14 || true
+  grep -nE '^fixed_command:|^  enabled:|min_angular_speed:|min_fire_interval_s:|gimbal_tolerance_deg:|fire_pulse_ms:|ekf_p0_diag:' "$latest/config.yaml" | head -16 || true
 fi
 echo "--- 本次启动日志 ---"
 tail -n "+$((start_line + 1))" "$LOG" | tail -n 20 || true

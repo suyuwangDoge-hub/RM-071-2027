@@ -109,25 +109,42 @@ struct ShooterSimulation
 
 };
 
-std::string make_auto_fire_config(const std::string & config_path, bool enabled)
+std::string replace_scalar_value(
+  std::string text, const std::string & key, const std::string & value)
+{
+  const std::string marker = key + ":";
+  std::size_t search = 0;
+  while (true) {
+    const auto position = text.find(marker, search);
+    require(position != std::string::npos, "T75 config must contain the requested scalar");
+    const auto line_feed = text.rfind('\n', position);
+    const std::size_t line_start = line_feed == std::string::npos ? 0 : line_feed + 1;
+    const std::string indent = text.substr(line_start, position - line_start);
+    if (indent.find_first_not_of(" \t") == std::string::npos) {
+      const std::size_t value_begin = position + marker.size();
+      auto value_end = text.find_first_of("\r\n", value_begin);
+      if (value_end == std::string::npos) value_end = text.size();
+      return text.substr(0, line_start) + indent + marker + " " + value +
+             text.substr(value_end);
+    }
+    search = position + marker.size();
+  }
+}
+
+std::string make_test_config(
+  const std::string & config_path, bool enabled, double min_fire_interval_s)
 {
   std::ifstream input(config_path, std::ios::binary);
   require(input.good(), "cannot open T75 config");
   const std::string original((std::istreambuf_iterator<char>(input)), std::istreambuf_iterator<char>());
-  const std::string from = enabled ? "auto_fire: false" : "auto_fire: true";
-  const std::string to = enabled ? "auto_fire: true " : "auto_fire: false ";
-  std::string needle = from;
-  auto position = original.find(needle);
-  if (position == std::string::npos) {
-    needle = to;
-    position = original.find(needle);
-  }
-  require(position != std::string::npos, "T75 config must contain auto_fire");
-  std::string changed = original;
-  changed.replace(position, needle.size(), to);
+  std::string changed =
+    replace_scalar_value(original, "auto_fire", enabled ? "true" : "false");
+  changed = replace_scalar_value(
+    changed, "min_fire_interval_s", std::to_string(min_fire_interval_s));
   const auto output_path =
     std::filesystem::temp_directory_path() /
-    (enabled ? "c2t75_2_precise_fire_true.yaml" : "c2t75_2_precise_fire_false.yaml");
+    (std::string("c2t75_2_test_auto_fire_") + (enabled ? "1" : "0") + "_interval_" +
+     std::to_string(static_cast<int>(min_fire_interval_s * 1000.0)) + ".yaml");
   std::ofstream output(output_path, std::ios::binary);
   output << changed;
   output.close();
@@ -136,7 +153,7 @@ std::string make_auto_fire_config(const std::string & config_path, bool enabled)
 
 void test_shooter_without_firing(const std::string & config_path)
 {
-  const auto no_fire_config = make_auto_fire_config(config_path, false);
+  const auto no_fire_config = make_test_config(config_path, false, 0.0);
   ShooterSimulation simulation(no_fire_config);
   auto_aim::Shooter shooter(no_fire_config);
   require(!shooter.debug().center_aim, "debug must be empty before the first cycle");
@@ -165,7 +182,7 @@ void test_shooter_without_firing(const std::string & config_path)
 
 void test_shooter_one_trigger_per_plate(const std::string & config_path)
 {
-  const auto auto_fire_config = make_auto_fire_config(config_path, true);
+  const auto auto_fire_config = make_test_config(config_path, true, 0.0);
   ShooterSimulation simulation(auto_fire_config);
   auto_aim::Shooter shooter(auto_fire_config);
 
@@ -220,7 +237,7 @@ void test_shooter_one_trigger_per_plate(const std::string & config_path)
 
 void test_shooter_no_armor_fallback(const std::string & config_path)
 {
-  const auto auto_fire_config = make_auto_fire_config(config_path, true);
+  const auto auto_fire_config = make_test_config(config_path, true, 0.0);
   ShooterSimulation simulation(auto_fire_config);
   auto_aim::Shooter shooter(auto_fire_config);
 
@@ -240,6 +257,49 @@ void test_shooter_no_armor_fallback(const std::string & config_path)
   std::filesystem::remove(auto_fire_config, ignored);
 }
 
+void test_shooter_min_fire_interval(const std::string & config_path)
+{
+  constexpr double kMinIntervalS = 0.60;
+  const auto interval_config = make_test_config(config_path, true, kMinIntervalS);
+  ShooterSimulation simulation(interval_config);
+  auto_aim::Shooter shooter(interval_config);
+
+  const auto start = std::chrono::steady_clock::now();
+  const auto deadline = start + std::chrono::milliseconds(2200);
+  auto next = start;
+  bool previous_fired = false;
+  int shots = 0;
+  int blocked_cycles = 0;
+  std::chrono::steady_clock::time_point previous_shot{};
+
+  while (next < deadline) {
+    const auto now = std::chrono::steady_clock::now();
+    const bool fired = simulation.step(shooter, now);
+    require(
+      std::abs(shooter.debug().min_fire_interval_s - kMinIntervalS) < 1e-9,
+      "shooter debug must report the configured minimum fire interval");
+    if (shooter.debug().interval_blocked) ++blocked_cycles;
+    if (fired && !previous_fired) {
+      if (shots > 0) {
+        const double gap =
+          std::chrono::duration<double>(now - previous_shot).count();
+        require(gap >= kMinIntervalS - 0.001, "minimum fire interval was violated");
+      }
+      previous_shot = now;
+      ++shots;
+    }
+    previous_fired = fired;
+    next += std::chrono::milliseconds(2);
+    std::this_thread::sleep_until(next);
+  }
+
+  std::error_code ignored;
+  std::filesystem::remove(interval_config, ignored);
+
+  require(shots >= 2, "a long enough run should fire again after the minimum interval");
+  require(blocked_cycles > 0, "minimum fire interval should block an early alignment");
+}
+
 }  // namespace
 
 int main(int argc, char ** argv)
@@ -253,6 +313,7 @@ int main(int argc, char ** argv)
     test_shooter_without_firing(argv[1]);
     test_shooter_no_armor_fallback(argv[1]);
     test_shooter_one_trigger_per_plate(argv[1]);
+    test_shooter_min_fire_interval(argv[1]);
   } catch (const std::exception & error) {
     std::cerr << "precise_aim_test failed: " << error.what() << '\n';
     return 1;

@@ -11,12 +11,14 @@
 i 的活动目录、重启 T75：`communication_enabled: true`、`fixed_command.enabled: false`、
 `require_status_feedback: false`、`auto_fire: true`、`precise_fire.enabled: true`、
 `precise_fire.min_angular_speed: 2.30`（约 0.366 转/秒）、
-`precise_fire.gimbal_tolerance_deg: 2.2`、`precise_fire.fire_pulse_ms: 5.0`；
+`precise_fire.min_fire_interval_s: 0.60`、`precise_fire.gimbal_tolerance_deg: 2.2`、
+`precise_fire.fire_pulse_ms: 5.0`；
 `ekf_p0_diag` 最后三项 `r/l/h` 初值方差为 **0**（固定几何 `r=0.2 m`、`l=h=0`）。启动即进入“瞄中心点”，允许实际 CAN 发送（仍需 CAN
 反馈有效），并按配置打开自动开火。没有相机时可在窗口点“固定值发送”切到无相机固定值模式，
 或把 `fixed_command.enabled` 改成 `true`。精准模式已取消低速/非四板回退：不满足中心瞄准条件
 或跟踪状态不是 `tracking` 时，命令线程收到空目标，输出 `control=false/shoot=false`，保持当前
-云台姿态且不开火；没有新增开火间隔参数。
+云台姿态且不开火。2027-01-01 随后新增 `precise_fire.min_fire_interval_s: 0.60`：两次精准
+触发的最小间隔为 0.60 s，从上次实际触发时刻计算，目标切换或短暂丢跟踪复位后仍保留。
 
 | 配置项 | 默认值 | 作用 |
 |---|---|---|
@@ -30,8 +32,9 @@ i 的活动目录、重启 T75：`communication_enabled: true`、`fixed_command.
 | `auto_fire` | `true` | 已按要求开启自动发射。中心模式下受精准触发门控；转速低于门槛、非四板、无目标或跟踪失效时保持当前云台姿态且不开火，不再走原装甲板 Shooter。 |
 | `precise_fire.enabled` | `true` | 高转速四装甲编号机使用中心瞄准 + 未来命中时刻触发；不满足条件时保持姿态，不回退旧逻辑。只有显式设为 `false` 才恢复原装甲板瞄准和原 Shooter。 |
 | `precise_fire.min_angular_speed` | `2.30` | 中心模式转速门槛（rad/s，绝对值，约 0.366 转/秒）。目标约 0.5 转/秒 = 3.1416 rad/s、0.4 转/秒 = 2.513 rad/s 高于门槛；低于 2.30 时原地保持、不开火。2027-01-01 按实测从 2.45 先调到 2.35、再调到 2.30。 |
+| `precise_fire.min_fire_interval_s` | `0.60` | 两次精准触发的最小间隔（秒）。当前目标约 0.4 转/秒，相邻装甲板物理节拍 `(π/2)/|w| ≈ 0.625 s`，02 包实测中位间隔 0.639 s、平均 0.623 s；取 0.60 s。只限制精准触发，不改变脉冲宽度；跨目标切换和跟踪复位保留。 |
 | `precise_fire.gimbal_tolerance_deg` | `2.2` | 图像时刻云台反馈相对上一周期命令的 yaw/pitch 误差上限。017 包发现 2.0° 时 1/3 号板俯仰误差约 2.13–2.18° 过不了门；提高到 2.2° 后 019 测试四块板都触发。 |
-| `precise_fire.fire_pulse_ms` | `5.0` | 每块板一次资格的脉冲宽度。历史：4 ms → 18 ms → 2027-01-01 按要求改为 5 ms；只控制一次放行后的 `shoot=true` 保持时间，没有新增最小开火间隔，也不增加每块板的触发资格。实际出弹数仍由下位机解析。 |
+| `precise_fire.fire_pulse_ms` | `5.0` | 每块板一次资格的脉冲宽度。历史：4 ms → 18 ms → 2027-01-01 按要求改为 5 ms；只控制一次放行后的 `shoot=true` 保持时间，不增加每块板的触发资格。实际出弹数仍由下位机解析。 |
 | 编号机 EKF 初始/过程噪声 | 哨兵3平移噪声 + 固定几何 | `ekf_p0_diag: [0.01, 0.01, 0.01, 0.01, 0.01, 0.01, 0.05, 4.0, 0, 0, 0]`，`ekf_linear_accel_var: 0.25`、`ekf_angular_accel_var: 4.0`。最后三项 `r/l/h` 的 P0 为 0，状态从 `r=0.2、l=h=0` 初始化后不再被观测更新，避免 019 中的半径持续上漂；x/vx/y/vy/z/vz/a/w 与哨兵3一致。 |
 | `record_mode` / `session_recording.enabled` | `video` / `true` | 保存诊断录像、Session 和工作台 ZIP。 |
 
@@ -61,6 +64,10 @@ tracking 中心 x/y 标准差从 4.42/2.08 cm 降到 **1.24/0.73 cm**；019 的�
 在回退帧贡献了 102 个 `shoot=1` 帧。按 `precise_last_fired_armor_id` 跳变推断精准触发 50 次。
 据此取消精准模式回退和旧分支开火，并在跟踪状态非 `tracking` 时保持姿态。i 上已用
 `precise_aim_test` 验证低转速保持、不得走旧分支开火和每板一次触发；01 包关联工作台 2-8-4。
+02 包 50 次精准触发的相邻间隔：平均 **0.6225 s**、中位 **0.6386 s**、最短 **0.4982 s**；
+该最短值来自高 `|w|` 时 6° 对准窗口的提前触发。新增的 0.60 s 下限让触发节拍贴近每板一次，
+并在 Session 记录 `precise_interval_blocked`、`precise_min_fire_interval_s`、
+`precise_since_last_fire_s`。
 
 ## 从零复现（换另一台小电脑）
 

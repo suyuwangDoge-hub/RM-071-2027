@@ -21,6 +21,7 @@ struct PreciseFireDebug
   bool already_fired = false;
   bool ready = false;
   bool fired = false;
+  bool interval_blocked = false;
   int armor_id = -1;
   int nearest_armor_id = -1;
   int last_fired_armor_id = -1;
@@ -33,6 +34,8 @@ struct PreciseFireDebug
   double command_pitch_delta_rad = 0;
   double gimbal_yaw_error_rad = 0;
   double gimbal_pitch_error_rad = 0;
+  double since_last_fire_s = -1;
+  double min_fire_interval_s = 0;
 };
 
 class Shooter
@@ -74,6 +77,7 @@ private:
   double precise_vertical_tolerance_ = 0.06;
   double precise_fire_pulse_s_ = 0.004;
   double precise_settle_time_s_ = 0.15;
+  double precise_min_fire_interval_s_ = 0.0;
 
   bool precise_has_target_ = false;
   bool precise_has_fired_ = false;
@@ -82,6 +86,8 @@ private:
   int precise_last_fired_armor_id_ = -1;
   std::chrono::steady_clock::time_point precise_fire_until_{};
   std::chrono::steady_clock::time_point precise_center_since_{};
+  std::chrono::steady_clock::time_point precise_last_fire_time_{};
+  bool precise_has_fire_time_ = false;
   PreciseFireDebug precise_debug_;
 };
 }  // namespace auto_aim

@@ -107,6 +107,9 @@ void CommandGener::generate_command()
         d["precise_command_stable"] = precise.command_stable;
         d["precise_gimbal_ready"] = precise.gimbal_ready;
         d["precise_fired_this_cycle"] = precise.fired;
+        d["precise_interval_blocked"] = precise.interval_blocked;
+        d["precise_min_fire_interval_s"] = precise.min_fire_interval_s;
+        d["precise_since_last_fire_s"] = precise.since_last_fire_s;
         d["precise_alignment_error_deg"] = precise.alignment_error_rad * 57.3;
         d["precise_alignment_tolerance_deg"] = precise.alignment_tolerance_rad * 57.3;
         d["precise_z_error_m"] = precise.z_error_m;
