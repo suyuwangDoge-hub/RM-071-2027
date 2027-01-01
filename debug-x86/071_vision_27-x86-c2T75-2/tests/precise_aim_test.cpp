@@ -39,36 +39,20 @@ void test_aimer_center_mode(const std::string & config_path)
       std::abs(aimer.debug_aim_point.xyza.y()) < 1e-6,
     "center aim must stay on the chassis center, not an armor offset");
 
-  // 目标约 0.5 转/秒；当前门槛 2.8274 rad/s ≈ 0.45 转/秒。
+  // 2027-01-02：转速门槛关闭，四装甲目标在低速下也进入中心瞄准。
   auto_aim::Target half_rps(4.0, kPi, 0.2, 0.0);
   std::list<auto_aim::Target> half_rps_targets{half_rps};
   aimer.aim(half_rps_targets, timestamp, 23.0, false);
   require(aimer.debug.center_aim, "0.5 rev/s target should enter center aim");
 
-  auto_aim::Target threshold_rps(4.0, 0.45 * 2 * kPi, 0.2, 0.0);
-  std::list<auto_aim::Target> threshold_rps_targets{threshold_rps};
-  aimer.aim(threshold_rps_targets, timestamp, 23.0, false);
-  require(aimer.debug.center_aim, "0.45 rev/s target should enter center aim at the threshold");
-
-  auto_aim::Target below_threshold_rps(4.0, 0.44 * 2 * kPi, 0.2, 0.0);
-  std::list<auto_aim::Target> below_threshold_targets{below_threshold_rps};
-  auto below_threshold_command = aimer.aim(below_threshold_targets, timestamp, 23.0, false);
-  require(!aimer.debug.center_aim, "0.44 rev/s target is below the center-aim threshold");
-  require(
-    !below_threshold_command.control && !below_threshold_command.shoot,
-    "below-threshold target must hold instead of falling back to armor aim");
-  require(
-    !aimer.debug_aim_point.valid,
-    "hold must not produce an armor aim point");
-
   auto_aim::Target slow(4.0, 1.0, 0.2, 0.0);
   std::list<auto_aim::Target> slow_targets{slow};
   auto slow_command = aimer.aim(slow_targets, timestamp, 23.0, false);
-  require(!aimer.debug.center_aim, "low-speed target must not enter center aim");
+  require(aimer.debug.center_aim, "speed gate disabled: low-speed target must use center aim");
+  require(slow_command.control, "speed gate disabled: valid low-speed target should produce control");
   require(
-    !slow_command.control && !slow_command.shoot,
-    "low-speed target must hold without firing");
-  require(!aimer.debug_aim_point.valid, "low-speed hold must not aim at an armor");
+    aimer.debug_aim_point.valid,
+    "speed gate disabled: low-speed center aim must produce a center aim point");
 }
 
 // 用真实 Target + Shooter 做无硬件回归：目标中心在原点前方 4 m，以 10 rad/s 旋转。

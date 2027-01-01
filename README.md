@@ -60,3 +60,5 @@ bash run_phase1.sh
 2027-01-02 04:23：按用户“15改25”要求，把 `standard4_T75.yaml` 的普通目标 `max_temp_lost_count` 从 15 改为 25，前哨站 `outpost_max_temp_lost_count` 保持 75。前 25 个连续漏检帧保持 `temp_lost`，第 26 个连续漏检帧转 `lost`；首次漏检仍立即进入 `temp_lost`。i 重启 T75（旧 PID 56938 → 新 PID 67016），最新 run 已加载 25，NPU 正常，无录制占用。详见 [版本说明](debug-x86/071_vision_27-x86-c2T75-2/版本说明.md)。
 
 2027-01-02 04:37：按用户要求，`Tracker` 允许连续漏 2 帧：前两帧用预测状态保持 `tracking`（`prediction_only`），第三帧才进入 `temp_lost`；主循环和 Shooter 增加 `allow_fire`/新鲜观测门，预测续航帧可继续云台瞄准但不新触发开火。新增状态机与 Shooter 回归测试全部通过。随后按用户要求停止曝光扫描，直接设置 `exposure_ms: 12.0`（相机回读 12000 µs），并把 `precise_fire.min_angular_speed` 按 0.45 转/秒设为 2.8274 rad/s；`max_temp_lost_count: 25` 保持。T75 重启为 PID 97363，最新 run 确认配置，NPU 正常。详见 [版本说明](debug-x86/071_vision_27-x86-c2T75-2/版本说明.md)。
+
+2027-01-02 04:43：按用户“转速门槛直接关掉”，将 `precise_fire.min_angular_speed` 设为 0.0（`|w|>=0` 对所有四装甲目标成立），其余收敛、对准、yaw、settle 和 0.62 s 间隔门限不变；低速用例已改为必须进入中心瞄准并通过测试。随后按“曝光调11.5”将当前曝光和“哨兵”预设同步为 11.5 ms，相机回读 11500 µs。T75 重启为 PID 14836，最新 run 确认配置，监视服务已同步重启，无录制占用。详见 [版本说明](debug-x86/071_vision_27-x86-c2T75-2/版本说明.md)。

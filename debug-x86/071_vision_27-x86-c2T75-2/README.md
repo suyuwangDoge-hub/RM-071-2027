@@ -10,7 +10,7 @@
 `debug-x86/071_vision_27-x86-c2T75-2`）。仓库内置的默认配置在 2027-01-01 更新并同步到
 i 的活动目录、重启 T75：`communication_enabled: true`、`fixed_command.enabled: false`、
 `require_status_feedback: false`、`auto_fire: true`、`precise_fire.enabled: true`、
-`precise_fire.min_angular_speed: 2.8274`（0.45 转/秒）、
+`precise_fire.min_angular_speed: 0.0`（转速门槛关闭）、
 `precise_fire.min_fire_interval_s: 0.62`、`precise_fire.gimbal_tolerance_deg: 2.2`（云台反馈只判断 yaw）、
 `precise_fire.fire_pulse_ms: 5.0`；
 `ekf_p0_diag` 最后三项 `r/l/h` 初值方差为 **0**（固定几何 `r=0.2 m`、`l=h=0`）。`Tracker`
@@ -35,7 +35,7 @@ i 的活动目录、重启 T75：`communication_enabled: true`、`fixed_command.
 | `require_status_feedback` | `false` | i 这台当前只按 `0x100` 四元数校验反馈，缺 `0x101` 状态帧也允许 IMU/TX（弹速用 23 m/s 回退）。设为 `true` 则必须同时收到 0x100 和 0x101。 |
 | `auto_fire` | `true` | 已按要求开启自动发射。中心模式下受精准触发门控；转速低于门槛、非四板、无目标或跟踪失效时保持当前云台姿态且不开火，不再走原装甲板 Shooter。 |
 | `precise_fire.enabled` | `true` | 高转速四装甲编号机使用中心瞄准 + 未来命中时刻触发；不满足条件时保持姿态，不回退旧逻辑。只有显式设为 `false` 才恢复原装甲板瞄准和原 Shooter。 |
-| `precise_fire.min_angular_speed` | `2.8274` | 中心模式转速门槛（rad/s，绝对值，0.45 转/秒 = 2π×0.45）。目标约 0.5 转/秒 = 3.1416 rad/s、0.4 转/秒 = 2.513 rad/s 低于当前门槛；低于 2.8274 时原地保持、不开火。历史：2027-01-01 曾从 2.45 调到 2.35、2.30；2027-01-02 按要求改为 0.45 转/秒。 |
+| `precise_fire.min_angular_speed` | `0.0` | 中心模式转速门槛。2027-01-02 按用户要求直接关闭；判定 `|w| >= 0`，四装甲目标不再因转速低被拦住。收敛、对准、yaw、稳定时间、最小开火间隔等其余门限不变。历史：2.45 → 2.35 → 2.30 → 0.45 转/秒（2.8274）→ 0。 |
 | `precise_fire.min_fire_interval_s` | `0.62` | 两次精准触发的最小间隔（秒）。当前目标约 0.4 转/秒，相邻装甲板物理节拍 `(π/2)/|w| ≈ 0.625 s`，02 包实测中位间隔 0.639 s、平均 0.623 s；先设 0.60 s，2027-01-01 21:41 按要求改为 0.62 s。只限制精准触发，不改变脉冲宽度；跨目标切换和跟踪复位保留。 |
 | `precise_fire.gimbal_tolerance_deg` | `2.2` | 图像时刻云台反馈相对上一周期命令的 **yaw** 误差上限。2027-01-02 起按用户要求只判断 yaw；pitch 误差仍记录在 `precise_gimbal_pitch_error_deg`，但不再参与开火门限。历史：017 包 2.0° 时 1/3 号板俯仰误差约 2.13–2.18° 过不了门；019 包曾用 2.2° 同时约束 yaw/pitch。 |
 | `precise_fire.fire_pulse_ms` | `5.0` | 每块板一次资格的脉冲宽度。历史：4 ms → 18 ms → 2027-01-01 按要求改为 5 ms；只控制一次放行后的 `shoot=true` 保持时间，不增加每块板的触发资格。实际出弹数仍由下位机解析。 |
@@ -255,7 +255,7 @@ EKF 的 P0 前八项为 `[0.01, 0.01, 0.01, 0.01, 0.01, 0.01, 0.05, 4.0]`，过�
 **参数1** 的补偿角是 Yaw `-2.0` / Pitch `0.0`，**哨兵1** 是 Yaw `0.1` / Pitch `0.48`，
 **哨兵** 是 Yaw `0.3` / Pitch `0.48`，
 **果冻步兵** 是 Yaw `0.44` / Pitch `0.48`。
-**哨兵1** 的调参值为曝光 `12.5 ms`，**哨兵** 为曝光 `12.0 ms`（2027-01-02 按要求下调）；
+**哨兵1** 的调参值为曝光 `12.5 ms`，**哨兵** 为曝光 `11.5 ms`（2027-01-02 按要求下调）；
 两者增益均为 `16.9089 dB`、`min_confidence=0.75`（保持原值）、
 `score_threshold=0.20`、`nms_threshold=0.30`、`use_traditional=false`、`use_roi=false`。
 启动后按钮选中项按当前 YAML 的五项标定数组、两项补偿角、上述调参字段和三项 EKF 配置自动匹配，
