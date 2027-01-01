@@ -160,7 +160,7 @@ bool Shooter::shoot_precise(
 
   if (alignment.nearest_armor < 0) return false;
   if (alignment.nearest_armor != precise_nearest_armor_id_) {
-    // 中心线右侧最近的装甲板换了，当前这块板重新获得一次开火资格。
+    // 中心线左侧最近的装甲板换了，当前这块板重新获得一次开火资格。
     precise_has_fired_ = false;
     precise_nearest_armor_id_ = alignment.nearest_armor;
   }
